@@ -36,10 +36,14 @@ export const idlFactory = ({ IDL }) => {
     'error_code' : IDL.Nat,
   });
   const CreatedInFutureError = IDL.Record({ 'ledger_time' : IDL.Nat64 });
+  const GenericBatchError = IDL.Record({
+    'message' : IDL.Text,
+    'error_code' : IDL.Nat,
+  });
   const ApproveCollectionError = IDL.Variant({
     'GenericError' : GenericError,
     'CreatedInFuture' : CreatedInFutureError,
-    'GenericBatchError' : GenericError,
+    'GenericBatchError' : GenericBatchError,
     'TooOld' : IDL.Null,
   });
   const ApproveCollectionResult = IDL.Variant({
@@ -55,7 +59,7 @@ export const idlFactory = ({ IDL }) => {
     'NonExistingTokenId' : IDL.Null,
     'Unauthorized' : IDL.Null,
     'CreatedInFuture' : CreatedInFutureError,
-    'GenericBatchError' : GenericError,
+    'GenericBatchError' : GenericBatchError,
     'TooOld' : IDL.Null,
   });
   const ApproveTokenResult = IDL.Variant({
@@ -77,7 +81,7 @@ export const idlFactory = ({ IDL }) => {
     'GenericError' : GenericError,
     'CreatedInFuture' : CreatedInFutureError,
     'ApprovalDoesNotExist' : IDL.Null,
-    'GenericBatchError' : GenericError,
+    'GenericBatchError' : GenericBatchError,
     'TooOld' : IDL.Null,
   });
   const RevokeCollectionApprovalResult = IDL.Variant({
@@ -97,7 +101,7 @@ export const idlFactory = ({ IDL }) => {
     'Unauthorized' : IDL.Null,
     'CreatedInFuture' : CreatedInFutureError,
     'ApprovalDoesNotExist' : IDL.Null,
-    'GenericBatchError' : GenericError,
+    'GenericBatchError' : GenericBatchError,
     'TooOld' : IDL.Null,
   });
   const RevokeTokenApprovalResult = IDL.Variant({
@@ -120,7 +124,7 @@ export const idlFactory = ({ IDL }) => {
     'Unauthorized' : IDL.Null,
     'CreatedInFuture' : CreatedInFutureError,
     'InvalidRecipient' : IDL.Null,
-    'GenericBatchError' : GenericError,
+    'GenericBatchError' : GenericBatchError,
     'TooOld' : IDL.Null,
   });
   const TransferFromResult = IDL.Variant({
@@ -148,7 +152,7 @@ export const idlFactory = ({ IDL }) => {
     'Unauthorized' : IDL.Null,
     'CreatedInFuture' : CreatedInFutureError,
     'InvalidRecipient' : IDL.Null,
-    'GenericBatchError' : GenericError,
+    'GenericBatchError' : GenericBatchError,
     'TooOld' : IDL.Null,
   });
   const TransferResult = IDL.Variant({ 'Ok' : IDL.Nat, 'Err' : TransferError });

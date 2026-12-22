@@ -13,8 +13,7 @@
 # basilisk build output
 .basilisk/
 
-# generated files
-**/declarations/
+# src/declarations is committed: scripts/generate_declarations.sh makes it from the .did, and CI checks it
 
 # rust
 target/
