@@ -39,6 +39,8 @@ jobs:
         run: |
           set -e
           echo '=== Integration Tests (NFT) ==='
-          cd nft && ./tests/integration/entrypoint.sh && cd ..
+          cd nft
+          ./tests/integration/entrypoint.sh
+          cd ..
 
           echo '=== NFT CI passed! ==='

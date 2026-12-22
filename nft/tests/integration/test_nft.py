@@ -324,7 +324,7 @@ def run_tests():
     # Alice uses approval to transfer NFT #2 from bob to charlie
     result = icp_call(
         "icrc37_transfer_from",
-        f'(vec {{ record {{ spender_subaccount = null; from_ = record {{ owner = principal "{bob}"; subaccount = null }}; to = record {{ owner = principal "{charlie}"; subaccount = null }}; token_id = 2 : nat; memo = null; created_at_time = null }} }})',
+        f'(vec {{ record {{ spender_subaccount = null; from = record {{ owner = principal "{bob}"; subaccount = null }}; to = record {{ owner = principal "{charlie}"; subaccount = null }}; token_id = 2 : nat; memo = null; created_at_time = null }} }})',
         identity="test_alice",
     )
     assert_contains(result, "Ok", "alice transfers NFT #2 from bob to charlie")
@@ -336,7 +336,7 @@ def run_tests():
     # Transfer from without approval fails
     result = icp_call(
         "icrc37_transfer_from",
-        f'(vec {{ record {{ spender_subaccount = null; from_ = record {{ owner = principal "{charlie}"; subaccount = null }}; to = record {{ owner = principal "{alice}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
+        f'(vec {{ record {{ spender_subaccount = null; from = record {{ owner = principal "{charlie}"; subaccount = null }}; to = record {{ owner = principal "{alice}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
         identity="test_bob",
     )
     assert_contains(result, "Err", "transfer_from without approval fails")
@@ -358,7 +358,7 @@ def run_tests():
     # Deployer can now transfer any of charlie's NFTs
     result = icp_call(
         "icrc37_transfer_from",
-        f'(vec {{ record {{ spender_subaccount = null; from_ = record {{ owner = principal "{charlie}"; subaccount = null }}; to = record {{ owner = principal "{alice}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
+        f'(vec {{ record {{ spender_subaccount = null; from = record {{ owner = principal "{charlie}"; subaccount = null }}; to = record {{ owner = principal "{alice}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
     )
     assert_contains(
         result,
