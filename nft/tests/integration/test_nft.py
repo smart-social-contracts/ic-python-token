@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """
 Integration tests for ICRC-7/ICRC-37 NFT backend.
-Uses dfx canister calls with --output json to test the deployed canister.
+Calls the deployed canister with icp and reads its Candid replies.
 """
 
-import json
+import os
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts"))
+from candid_text import parse_reply  # noqa: E402
+
+# The identity entrypoint.sh deploys with; it is the collection's owner.
+DEPLOYER = "test_deployer"
+CANDID = os.path.join(
+    os.path.dirname(__file__), "..", "..", "src", "nft_backend", "nft_backend.did"
+)
 
 # Colors for output
 GREEN = "\033[92m"
@@ -18,20 +27,29 @@ passed = 0
 failed = 0
 
 
-def dfx_call(method: str, args: str = "()", identity: str = None) -> dict:
-    """Call a canister method using dfx and return JSON result."""
-    cmd = ["dfx", "canister", "call", "nft_backend", method, args, "--output", "json"]
-    if identity:
-        cmd.extend(["--identity", identity])
+def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
+    """Call a canister method with icp and return the reply as Python values."""
+    cmd = [
+        "icp",
+        "canister",
+        "call",
+        "nft_backend",
+        method,
+        args,
+        "--candid",
+        CANDID,
+        "--identity",
+        identity or DEPLOYER,
+    ]
 
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
-        print(f"dfx call failed: {result.stderr}")
+        print(f"icp call failed: {result.stderr}")
         return {"error": result.stderr}
 
     try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
+        return parse_reply(result.stdout)
+    except ValueError:
         return {"raw": result.stdout.strip()}
 
 
@@ -48,10 +66,7 @@ def parse_nat(value):
 
 def get_principal(identity: str = None) -> str:
     """Get the principal for an identity."""
-    cmd = ["dfx", "identity", "get-principal"]
-    if identity:
-        cmd.extend(["--identity", identity])
-
+    cmd = ["icp", "identity", "principal", "--identity", identity or DEPLOYER]
     result = subprocess.run(cmd, capture_output=True, text=True)
     return result.stdout.strip()
 
@@ -59,7 +74,9 @@ def get_principal(identity: str = None) -> str:
 def assert_equals(expected, actual, test_name: str):
     """Assert equality and track results."""
     global passed, failed
-    exp_normalized = parse_nat(expected) if isinstance(expected, (int, str)) else expected
+    exp_normalized = (
+        parse_nat(expected) if isinstance(expected, (int, str)) else expected
+    )
     act_normalized = parse_nat(actual) if isinstance(actual, (int, str)) else actual
 
     if exp_normalized == act_normalized:
@@ -122,19 +139,22 @@ def run_tests():
     # ==========================================
     print("--- ICRC-7 Query Tests ---")
 
-    result = dfx_call("icrc7_name")
+    result = icp_call("icrc7_name")
     assert_equals("Test NFT Collection", result, "icrc7_name returns correct name")
 
-    result = dfx_call("icrc7_symbol")
+    result = icp_call("icrc7_symbol")
     assert_equals("TNFT", result, "icrc7_symbol returns correct symbol")
 
-    result = dfx_call("icrc7_total_supply")
+    result = icp_call("icrc7_total_supply")
     assert_equals(0, result, "icrc7_total_supply is 0 initially")
 
-    result = dfx_call("icrc7_supply_cap")
-    assert_true(result is None or result == [] or "null" in str(result), "icrc7_supply_cap is null (no cap)")
+    result = icp_call("icrc7_supply_cap")
+    assert_true(
+        result is None or result == [] or "null" in str(result),
+        "icrc7_supply_cap is null (no cap)",
+    )
 
-    result = dfx_call("icrc7_supported_standards")
+    result = icp_call("icrc7_supported_standards")
     assert_contains(result, "ICRC-7", "supported standards includes ICRC-7")
     assert_contains(result, "ICRC-37", "supported standards includes ICRC-37")
 
@@ -145,32 +165,32 @@ def run_tests():
     print("--- Mint Tests ---")
 
     # Mint NFT #1 to alice
-    result = dfx_call(
+    result = icp_call(
         "mint",
         f'(record {{ token_id = 1 : nat; owner = record {{ owner = principal "{alice}"; subaccount = null }}; metadata = opt vec {{ record {{ "name"; variant {{ Text = "Alice NFT" }} }} }} }})',
     )
     assert_contains(result, "Ok", "mint NFT #1 to alice succeeds")
 
     # Mint NFT #2 to bob
-    result = dfx_call(
+    result = icp_call(
         "mint",
         f'(record {{ token_id = 2 : nat; owner = record {{ owner = principal "{bob}"; subaccount = null }}; metadata = opt vec {{ record {{ "name"; variant {{ Text = "Bob NFT" }} }} }} }})',
     )
     assert_contains(result, "Ok", "mint NFT #2 to bob succeeds")
 
     # Mint NFT #3 to alice
-    result = dfx_call(
+    result = icp_call(
         "mint",
         f'(record {{ token_id = 3 : nat; owner = record {{ owner = principal "{alice}"; subaccount = null }}; metadata = null }})',
     )
     assert_contains(result, "Ok", "mint NFT #3 to alice succeeds")
 
     # Verify total supply
-    result = dfx_call("icrc7_total_supply")
+    result = icp_call("icrc7_total_supply")
     assert_equals(3, result, "icrc7_total_supply is 3 after minting")
 
     # Try to mint duplicate token ID
-    result = dfx_call(
+    result = icp_call(
         "mint",
         f'(record {{ token_id = 1 : nat; owner = record {{ owner = principal "{charlie}"; subaccount = null }}; metadata = null }})',
     )
@@ -182,14 +202,17 @@ def run_tests():
     print()
     print("--- Ownership Tests ---")
 
-    result = dfx_call("icrc7_owner_of", "(1 : nat)")
+    result = icp_call("icrc7_owner_of", "(1 : nat)")
     assert_contains(result, alice, "NFT #1 is owned by alice")
 
-    result = dfx_call("icrc7_owner_of", "(2 : nat)")
+    result = icp_call("icrc7_owner_of", "(2 : nat)")
     assert_contains(result, bob, "NFT #2 is owned by bob")
 
-    result = dfx_call("icrc7_owner_of", "(999 : nat)")
-    assert_true(result is None or result == [] or "null" in str(result), "non-existent token returns null")
+    result = icp_call("icrc7_owner_of", "(999 : nat)")
+    assert_true(
+        result is None or result == [] or "null" in str(result),
+        "non-existent token returns null",
+    )
 
     # ==========================================
     # Balance Tests
@@ -197,19 +220,19 @@ def run_tests():
     print()
     print("--- Balance Tests ---")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc7_balance_of",
         f'(record {{ owner = principal "{alice}"; subaccount = null }})',
     )
     assert_equals(2, result, "alice has 2 NFTs")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc7_balance_of",
         f'(record {{ owner = principal "{bob}"; subaccount = null }})',
     )
     assert_equals(1, result, "bob has 1 NFT")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc7_balance_of",
         f'(record {{ owner = principal "{charlie}"; subaccount = null }})',
     )
@@ -221,11 +244,11 @@ def run_tests():
     print()
     print("--- Token Listing Tests ---")
 
-    result = dfx_call("icrc7_tokens", "(null, null)")
+    result = icp_call("icrc7_tokens", "(null, null)")
     assert_true(isinstance(result, list), "icrc7_tokens returns a list")
     assert_true(len(result) == 3, "icrc7_tokens returns 3 tokens")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc7_tokens_of",
         f'(record {{ owner = principal "{alice}"; subaccount = null }}, null, null)',
     )
@@ -239,7 +262,7 @@ def run_tests():
     print("--- ICRC-7 Transfer Tests ---")
 
     # Alice transfers NFT #1 to charlie
-    result = dfx_call(
+    result = icp_call(
         "icrc7_transfer",
         f'(vec {{ record {{ from_subaccount = null; to = record {{ owner = principal "{charlie}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
         identity="test_alice",
@@ -247,11 +270,11 @@ def run_tests():
     assert_contains(result, "Ok", "alice transfers NFT #1 to charlie")
 
     # Verify ownership changed
-    result = dfx_call("icrc7_owner_of", "(1 : nat)")
+    result = icp_call("icrc7_owner_of", "(1 : nat)")
     assert_contains(result, charlie, "NFT #1 is now owned by charlie")
 
     # Try transfer without ownership (alice tries to transfer #2 which belongs to bob)
-    result = dfx_call(
+    result = icp_call(
         "icrc7_transfer",
         f'(vec {{ record {{ from_subaccount = null; to = record {{ owner = principal "{charlie}"; subaccount = null }}; token_id = 2 : nat; memo = null; created_at_time = null }} }})',
         identity="test_alice",
@@ -265,7 +288,7 @@ def run_tests():
     print("--- ICRC-37 Approval Tests ---")
 
     # Bob approves alice to transfer NFT #2
-    result = dfx_call(
+    result = icp_call(
         "icrc37_approve_tokens",
         f'(vec {{ record {{ token_id = 2 : nat; approval_info = record {{ spender = record {{ owner = principal "{alice}"; subaccount = null }}; from_subaccount = null; expires_at = null; memo = null; created_at_time = null }} }} }})',
         identity="test_bob",
@@ -273,18 +296,24 @@ def run_tests():
     assert_contains(result, "Ok", "bob approves alice for NFT #2")
 
     # Check approval
-    result = dfx_call(
+    result = icp_call(
         "icrc37_is_approved",
         f'(record {{ owner = principal "{alice}"; subaccount = null }}, null, 2 : nat)',
     )
-    assert_true(result == True or result == "true" or str(result) == "True", "alice is approved for NFT #2")
+    assert_true(
+        result == True or result == "true" or str(result) == "True",
+        "alice is approved for NFT #2",
+    )
 
     # Charlie is not approved
-    result = dfx_call(
+    result = icp_call(
         "icrc37_is_approved",
         f'(record {{ owner = principal "{charlie}"; subaccount = null }}, null, 2 : nat)',
     )
-    assert_true(result == False or result == "false" or str(result) == "False", "charlie is not approved for NFT #2")
+    assert_true(
+        result == False or result == "false" or str(result) == "False",
+        "charlie is not approved for NFT #2",
+    )
 
     # ==========================================
     # ICRC-37 Transfer From Tests
@@ -293,7 +322,7 @@ def run_tests():
     print("--- ICRC-37 Transfer From Tests ---")
 
     # Alice uses approval to transfer NFT #2 from bob to charlie
-    result = dfx_call(
+    result = icp_call(
         "icrc37_transfer_from",
         f'(vec {{ record {{ spender_subaccount = null; from_ = record {{ owner = principal "{bob}"; subaccount = null }}; to = record {{ owner = principal "{charlie}"; subaccount = null }}; token_id = 2 : nat; memo = null; created_at_time = null }} }})',
         identity="test_alice",
@@ -301,11 +330,11 @@ def run_tests():
     assert_contains(result, "Ok", "alice transfers NFT #2 from bob to charlie")
 
     # Verify ownership changed
-    result = dfx_call("icrc7_owner_of", "(2 : nat)")
+    result = icp_call("icrc7_owner_of", "(2 : nat)")
     assert_contains(result, charlie, "NFT #2 is now owned by charlie")
 
     # Transfer from without approval fails
-    result = dfx_call(
+    result = icp_call(
         "icrc37_transfer_from",
         f'(vec {{ record {{ spender_subaccount = null; from_ = record {{ owner = principal "{charlie}"; subaccount = null }}; to = record {{ owner = principal "{alice}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
         identity="test_bob",
@@ -319,7 +348,7 @@ def run_tests():
     print("--- Collection Approval Tests ---")
 
     # Charlie approves deployer for all tokens
-    result = dfx_call(
+    result = icp_call(
         "icrc37_approve_collection",
         f'(vec {{ record {{ approval_info = record {{ spender = record {{ owner = principal "{deployer}"; subaccount = null }}; from_subaccount = null; expires_at = null; memo = null; created_at_time = null }} }} }})',
         identity="test_charlie",
@@ -327,14 +356,18 @@ def run_tests():
     assert_contains(result, "Ok", "charlie approves deployer for collection")
 
     # Deployer can now transfer any of charlie's NFTs
-    result = dfx_call(
+    result = icp_call(
         "icrc37_transfer_from",
         f'(vec {{ record {{ spender_subaccount = null; from_ = record {{ owner = principal "{charlie}"; subaccount = null }}; to = record {{ owner = principal "{alice}"; subaccount = null }}; token_id = 1 : nat; memo = null; created_at_time = null }} }})',
     )
-    assert_contains(result, "Ok", "deployer transfers NFT #1 from charlie to alice using collection approval")
+    assert_contains(
+        result,
+        "Ok",
+        "deployer transfers NFT #1 from charlie to alice using collection approval",
+    )
 
     # Verify ownership
-    result = dfx_call("icrc7_owner_of", "(1 : nat)")
+    result = icp_call("icrc7_owner_of", "(1 : nat)")
     assert_contains(result, alice, "NFT #1 is now owned by alice")
 
     # ==========================================
@@ -343,7 +376,7 @@ def run_tests():
     print()
     print("--- Transaction History Tests ---")
 
-    result = dfx_call("get_transactions", "(0 : nat, 20 : nat)")
+    result = icp_call("get_transactions", "(0 : nat, 20 : nat)")
     assert_true(isinstance(result, list), "get_transactions returns a list")
     assert_true(len(result) > 0, "transaction history is not empty")
 
@@ -354,21 +387,21 @@ def run_tests():
     print("--- Final State Verification ---")
 
     # Alice should own NFT #1 and #3
-    result = dfx_call(
+    result = icp_call(
         "icrc7_tokens_of",
         f'(record {{ owner = principal "{alice}"; subaccount = null }}, null, null)',
     )
     assert_true(1 in result and 3 in result, "alice owns NFT #1 and #3")
 
     # Charlie should own NFT #2
-    result = dfx_call(
+    result = icp_call(
         "icrc7_tokens_of",
         f'(record {{ owner = principal "{charlie}"; subaccount = null }}, null, null)',
     )
     assert_true(2 in result, "charlie owns NFT #2")
 
     # Bob should own nothing
-    result = dfx_call(
+    result = icp_call(
         "icrc7_balance_of",
         f'(record {{ owner = principal "{bob}"; subaccount = null }})',
     )

@@ -14,7 +14,11 @@ on:
   workflow_dispatch:
 
 env:
-  ICP_DEV_IMAGE: ghcr.io/smart-social-contracts/icp-dev-env:db60540
+  # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions), as in realms-gos CI.
+  ICP_CLI_VERSION: "1.11.0"
+  # icp fetches its network launcher through api.github.com; unauthenticated that is
+  # 60 requests an hour per runner address.
+  ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
   ci:
@@ -23,14 +27,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
       
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install icp-cli
+        run: npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}"
+
       - name: Run CI (integration tests)
         run: |
-          docker run --rm \
-            -v "$(pwd):/workspace" \
-            -w /workspace \
-            ${{ env.ICP_DEV_IMAGE }} bash -c "
           set -e
           echo '=== Integration Tests (NFT) ==='
           cd nft && ./tests/integration/entrypoint.sh && cd ..
-          
-          echo '=== NFT CI passed! ==='"
+
+          echo '=== NFT CI passed! ==='

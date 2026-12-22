@@ -47,7 +47,7 @@ An ICRC-1 token implementation using `basilisk`, `ic_python_db`, and `ic_python_
 ## Prerequisites
 
 - Python 3.10 or 3.11
-- DFX SDK
+- icp-cli (`npm install -g @icp-sdk/icp-cli`)
 - Node.js
 
 ## Setup
@@ -68,10 +68,10 @@ npm install
 
 ```bash
 # Start local replica
-dfx start --background --clean
+icp network start -d
 
 # Deploy all canisters
-dfx deploy
+icp deploy
 ```
 
 The token is initialized with **1 billion SMPL tokens** (with 8 decimals) assigned to the deployer.
@@ -80,22 +80,22 @@ The token is initialized with **1 billion SMPL tokens** (with 8 decimals) assign
 
 ```bash
 # Get token metadata
-dfx canister call token_backend get_token_info
+icp canister call token_backend get_token_info '()'
 
 # Get token name
-dfx canister call token_backend icrc1_name
+icp canister call token_backend icrc1_name '()'
 
 # Get token symbol
-dfx canister call token_backend icrc1_symbol
+icp canister call token_backend icrc1_symbol '()'
 
 # Get total supply
-dfx canister call token_backend icrc1_total_supply
+icp canister call token_backend icrc1_total_supply '()'
 
 # Get your balance
-dfx canister call token_backend get_my_balance
+icp canister call token_backend get_my_balance '()'
 
 # Get your principal
-dfx canister call token_backend get_my_principal
+icp canister call token_backend get_my_principal '()'
 ```
 
 ## Transfer Tokens
@@ -104,7 +104,7 @@ Transfer tokens to another principal:
 
 ```bash
 # Transfer 1000 tokens (with 8 decimals = 100000000000 units)
-dfx canister call token_backend icrc1_transfer '(record {
+icp canister call token_backend icrc1_transfer '(record {
   to = record {
     owner = principal "aaaaa-aa";
     subaccount = null
@@ -121,7 +121,7 @@ dfx canister call token_backend icrc1_transfer '(record {
 
 ```bash
 # Transfer 10 SMPL tokens to a specific principal
-dfx canister call token_backend icrc1_transfer '(record {
+icp canister call token_backend icrc1_transfer '(record {
   to = record {
     owner = principal "rrkah-fqaaa-aaaaa-aaaaq-cai";
     subaccount = null
@@ -134,7 +134,7 @@ dfx canister call token_backend icrc1_transfer '(record {
 })'
 
 # Check balance of an account
-dfx canister call token_backend icrc1_balance_of '(record {
+icp canister call token_backend icrc1_balance_of '(record {
   owner = principal "rrkah-fqaaa-aaaaa-aaaaq-cai";
   subaccount = null
 })'
@@ -157,13 +157,13 @@ Minting is controlled by the `test` flag during initialization:
 
 ```bash
 # Check if test mode is enabled
-dfx canister call token_backend is_test_mode
+icp canister call token_backend is_test_mode '()'
 
 # Get the token owner
-dfx canister call token_backend get_owner
+icp canister call token_backend get_owner '()'
 
 # Mint 1000 tokens to a principal
-dfx canister call token_backend mint '(record {
+icp canister call token_backend mint '(record {
   to = record {
     owner = principal "aaaaa-aa";
     subaccount = null
@@ -176,16 +176,16 @@ dfx canister call token_backend mint '(record {
 
 ```bash
 # Mint 500 SMPL to yourself
-dfx canister call token_backend mint '(record {
+icp canister call token_backend mint '(record {
   to = record {
-    owner = principal "'$(dfx identity get-principal)'";
+    owner = principal "'$(icp identity principal)'";
     subaccount = null
   };
   amount = 50000000000
 })'
 
 # Verify the new total supply
-dfx canister call token_backend icrc1_total_supply
+icp canister call token_backend icrc1_total_supply '()'
 ```
 
 ## Token Distribution
@@ -194,7 +194,7 @@ Query the token distribution across all holders:
 
 ```bash
 # Get all holders and their balances
-dfx canister call token_backend get_token_distribution
+icp canister call token_backend get_token_distribution '()'
 ```
 
 ## Token Configuration
@@ -223,12 +223,12 @@ ic-python-token/
 │   │   ├── token_backend/   # Basilisk Python backend
 │   │   └── token_frontend/  # SvelteKit frontend
 │   ├── tests/
-│   └── dfx.json
+│   └── icp.yaml
 ├── nft/                     # ICRC-7/ICRC-37 NFT
 │   ├── src/
 │   │   └── nft_backend/     # Basilisk Python backend
 │   ├── tests/
-│   └── dfx.json
+│   └── icp.yaml
 └── README.md
 ```
 
@@ -257,25 +257,25 @@ A non-fungible token implementation with approval and transfer-from support.
 ```bash
 cd nft
 pip install -r requirements.txt
-dfx start --clean --background
-dfx deploy
+icp network start -d
+icp deploy
 ```
 
 ### Usage
 
 ```bash
 # Mint an NFT (test mode)
-dfx canister call nft_backend mint '(record {
+icp canister call nft_backend mint '(record {
     token_id = 1;
-    owner = record { owner = principal "'$(dfx identity get-principal)'"; subaccount = null };
+    owner = record { owner = principal "'$(icp identity principal)'"; subaccount = null };
     metadata = opt vec { record { "name"; variant { Text = "My NFT" } } }
 })'
 
 # Check owner
-dfx canister call nft_backend icrc7_owner_of '(1)'
+icp canister call nft_backend icrc7_owner_of '(1)'
 
 # Transfer NFT
-dfx canister call nft_backend icrc7_transfer '(vec { record {
+icp canister call nft_backend icrc7_transfer '(vec { record {
     from_subaccount = null;
     to = record { owner = principal "xxxxx-xxxxx"; subaccount = null };
     token_id = 1;

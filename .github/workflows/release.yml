@@ -13,8 +13,6 @@ on:
           - minor
           - major
 
-env:
-  ICP_DEV_IMAGE: ghcr.io/smart-social-contracts/icp-dev-env:db60540
 
 jobs:
   release:
@@ -44,31 +42,27 @@ jobs:
           NEW_VERSION=$(cat version.txt)
           echo "VERSION=v${NEW_VERSION}" >> $GITHUB_OUTPUT
       
+      - name: Set up Python for the canister builds
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
       - name: Build artifacts
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
-          mkdir -p artifacts
-          docker run --rm \
-            -v "$(pwd):/workspace" \
-            -w /workspace \
-            -e VERSION="${{ steps.version.outputs.VERSION }}" \
-            ${{ env.ICP_DEV_IMAGE }} bash -c '
           set -e
-          dfxvm default 0.29.0
-          
+          mkdir -p artifacts
+
           echo "=== Building Token (ICRC-1) ==="
-          cd token
-          pip install -q -r requirements.txt
-          cd src/token_frontend && npm install && cd ../..
-          ./scripts/build_canister.sh /workspace/artifacts
-          cd ..
-          
+          pip install -q -r token/requirements.txt
+          ./token/scripts/build_canister.sh "$PWD/artifacts"
+
           echo "=== Building NFT (ICRC-7/ICRC-37) ==="
-          cd nft
-          pip install -q -r requirements.txt
-          ./scripts/build_canister.sh /workspace/artifacts
-          cd ..
-          
-          echo "Version: $VERSION" >> /workspace/artifacts/BUILD_INFO.txt'
+          pip install -q -r nft/requirements.txt
+          ./nft/scripts/build_canister.sh "$PWD/artifacts"
+
+          echo "Version: $VERSION" >> artifacts/BUILD_INFO.txt
       
       - name: Commit and push version
         run: |
@@ -91,24 +85,20 @@ jobs:
             ### Artifacts
             #### Token (ICRC-1)
             - `token_backend.wasm` - Token backend canister (Basilisk Python)
-            - `token_frontend.wasm` - Token frontend canister (SvelteKit)
+            - `token_frontend_dist.tar.gz` - Token frontend (SvelteKit build), for any asset canister
             
             #### NFT (ICRC-7/ICRC-37)
             - `nft_backend.wasm` - NFT backend canister (Basilisk Python)
-            - `nft_frontend.wasm` - NFT frontend canister (SvelteKit)
+            - `nft_frontend_dist.tar.gz` - NFT frontend (SvelteKit build), for any asset canister
           files: |
             artifacts/token_backend.wasm.gz
             artifacts/token_backend.wasm
             artifacts/token_backend.did
-            artifacts/token_frontend.wasm.gz
-            artifacts/token_frontend.wasm
-            artifacts/token_frontend.did
+            artifacts/token_frontend_dist.tar.gz
             artifacts/nft_backend.wasm.gz
             artifacts/nft_backend.wasm
             artifacts/nft_backend.did
-            artifacts/nft_frontend.wasm.gz
-            artifacts/nft_frontend.wasm
-            artifacts/nft_frontend.did
+            artifacts/nft_frontend_dist.tar.gz
             artifacts/BUILD_INFO.txt
           draft: false
           prerelease: false

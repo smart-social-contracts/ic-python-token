@@ -325,7 +325,9 @@ def init_(args: InitArgs) -> void:
     if args.get("test"):
         TokenConfig(key="test", value="true")
         logger.info("Test mode enabled - public minting allowed")
-    logger.info(f"Token '{args['name']}' initialized. Supply: {args['total_supply']} to {deployer}")
+    logger.info(
+        f"Token '{args['name']}' initialized. Supply: {args['total_supply']} to {deployer}"
+    )
 
 
 @query

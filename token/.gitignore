@@ -7,8 +7,8 @@
 .DS_Store
 **/.DS_Store
 
-# dfx temporary files
-.dfx/
+# icp-cli local state (.icp/data holds the committed staging ids)
+.icp/cache/
 
 # basilisk build output
 .basilisk/
@@ -45,7 +45,6 @@ dist/
 
 # logs
 *.log
-dfx.log
 
 # test artifacts
 .pytest_cache/

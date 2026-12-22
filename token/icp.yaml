@@ -1,0 +1,26 @@
+# The ICRC-1 token, built and deployed with icp-cli.
+# `staging` is on mainnet; its canister ids are in .icp/data/mappings/staging.ids.json.
+# The frontend reads the backend id from CANISTER_ID_TOKEN_BACKEND when it is built
+# (scripts/deploy_*.sh set it).
+
+canisters:
+  - name: token_backend
+    build:
+      steps:
+        - type: script
+          commands:
+            - CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+            - cp .basilisk/token_backend/token_backend.wasm "$ICP_WASM_OUTPUT_PATH"
+    init_args: '(record { name = "Simple Token"; symbol = "SMPL"; decimals = 8 : nat8; total_supply = 100_000_000_000_000_000 : nat; fee = 10_000 : nat; test = opt true })'
+
+  - name: token_frontend
+    recipe:
+      type: "@dfinity/asset-canister@v2.2.0"
+      configuration:
+        dir: src/token_frontend/dist
+        build:
+          - cd src/token_frontend && npm install && npm run build
+
+environments:
+  - name: staging
+    network: ic

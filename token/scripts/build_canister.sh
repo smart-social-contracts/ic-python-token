@@ -1,12 +1,12 @@
 #!/bin/bash
-# Build canisters and extract wasm/did artifacts
+# Build the Token canisters and gather their release artifacts
 # Usage: ./token/scripts/build_canister.sh [output_dir]
 
 set -e
 
 OUTPUT_DIR="${1:-artifacts}"
 
-# Navigate to token dir if we're at repo root
+# Navigate to the token dir if we're at repo root
 if [ -d "token/src" ]; then
     cd token
     # Adjust output dir for relative paths
@@ -17,38 +17,22 @@ fi
 
 mkdir -p "$OUTPUT_DIR"
 
-# Start dfx if not running
-if ! dfx ping &>/dev/null; then
-    echo "Starting dfx..."
-    dfx start --background --clean
-    sleep 2
-fi
-
-# Build backend canister
+# Backend: the Basilisk wasm and its interface (the build icp.yaml runs)
 echo "Building token_backend canister..."
-dfx canister create token_backend
-dfx build token_backend
-
-# Copy backend artifacts
+CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
 cp .basilisk/token_backend/token_backend.wasm "$OUTPUT_DIR/"
 cp src/token_backend/token_backend.did "$OUTPUT_DIR/"
-gzip -k "$OUTPUT_DIR/token_backend.wasm"
+gzip -kf "$OUTPUT_DIR/token_backend.wasm"
 
-# Build frontend canister
-echo "Building token_frontend canister..."
-echo "Installing frontend dependencies..."
-cd src/token_frontend && npm install && cd ../..
-dfx canister create token_frontend
-dfx build token_frontend
-
-# Copy frontend artifacts
-cp .dfx/local/canisters/token_frontend/assetstorage.wasm.gz "$OUTPUT_DIR/token_frontend.wasm.gz"
-gunzip -k "$OUTPUT_DIR/token_frontend.wasm.gz"
-cp .dfx/local/canisters/token_frontend/assetstorage.did "$OUTPUT_DIR/token_frontend.did"
+# Frontend: the built site. The asset canister that serves it is a stock one,
+# which icp installs from its recipe (icp.yaml).
+echo "Building token_frontend..."
+(cd src/token_frontend && npm install && npm run build)
+tar -czf "$OUTPUT_DIR/token_frontend_dist.tar.gz" -C src/token_frontend/dist .
 
 # Build info
 echo "Build Date: $(date -u)" > "$OUTPUT_DIR/BUILD_INFO.txt"
 echo "Git SHA: $(git rev-parse HEAD 2>/dev/null || echo 'unknown')" >> "$OUTPUT_DIR/BUILD_INFO.txt"
 
-echo "✅ Artifacts built successfully:"
+echo "✅ artifacts built successfully:"
 ls -la "$OUTPUT_DIR/"

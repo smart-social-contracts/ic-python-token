@@ -10,7 +10,11 @@ on:
         type: boolean
 
 env:
-  ICP_DEV_IMAGE: ghcr.io/smart-social-contracts/icp-dev-env:db60540
+  # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions), as in realms-gos CI.
+  ICP_CLI_VERSION: "1.11.0"
+  # icp fetches its network launcher through api.github.com; unauthenticated that is
+  # 60 requests an hour per runner address.
+  ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
   deploy:
@@ -20,30 +24,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
       
-      - name: Deploy Token to staging
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install icp-cli
+        run: npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}"
+
+      - name: Configure the deploy identity
         env:
           IC_IDENTITY_PEM: ${{ secrets.IC_IDENTITY_PEM }}
         run: |
-          set -e
-          
-          # Setup identity from secret
-          mkdir -p ~/.config/dfx/identity/ci
-          echo "$IC_IDENTITY_PEM" > ~/.config/dfx/identity/ci/identity.pem
-          chmod 600 ~/.config/dfx/identity/ci/identity.pem
-          
+          pem="$RUNNER_TEMP/identity.pem"
+          (umask 077 && printf '%s\n' "$IC_IDENTITY_PEM" > "$pem")
+          icp identity import ci --from-pem "$pem" --storage plaintext
+          rm -f "$pem"
+          icp identity default ci
+
+      - name: Deploy Token to staging
+        run: |
           REINSTALL_ARG=""
           if [ "${{ github.event.inputs.reinstall }}" = "true" ]; then
             REINSTALL_ARG="--reinstall"
           fi
-          
-          docker run --rm \
-            -e DFX_WARNING=-mainnet_plaintext_identity \
-            -v "$(pwd):/workspace" \
-            -v "$HOME/.config/dfx:/root/.config/dfx" \
-            -w /workspace \
-            ${{ env.ICP_DEV_IMAGE }} bash -c "
-          set -e
-          dfxvm default 0.29.0
-          dfx identity use ci
-          cd token
-          ./scripts/deploy_staging.sh $REINSTALL_ARG"
+          cd token && ./scripts/deploy_staging.sh $REINSTALL_ARG

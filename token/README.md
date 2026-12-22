@@ -32,7 +32,7 @@ A simple ICRC-1 token implementation using Basilisk (Python CDK for the Internet
 
 ## Prerequisites
 
-- [dfx](https://internetcomputer.org/docs/current/developer-docs/setup/install) (v0.29.0+)
+- [icp-cli](https://github.com/dfinity/icp-cli) (`npm install -g @icp-sdk/icp-cli`)
 - Python 3.10+
 - Node.js 18+
 
@@ -40,7 +40,7 @@ A simple ICRC-1 token implementation using Basilisk (Python CDK for the Internet
 
 ```bash
 # Start the local replica
-dfx start --background
+icp network start -d
 
 # Install Python dependencies
 pip install -r requirements.txt
@@ -49,32 +49,32 @@ pip install -r requirements.txt
 cd src/token_frontend && npm install && cd ../..
 
 # Deploy canisters
-dfx deploy
+icp deploy
 ```
 
 The frontend will be available at the URL shown after deployment.
 
-## Testing with dfx
+## Testing with icp
 
 ```bash
 # Get token name
-dfx canister call token_backend icrc1_name
+icp canister call token_backend icrc1_name '()'
 
 # Get total supply
-dfx canister call token_backend icrc1_total_supply
+icp canister call token_backend icrc1_total_supply '()'
 
 # Get your balance
-dfx canister call token_backend get_my_balance
+icp canister call token_backend get_my_balance '()'
 
 # Get all token info
-dfx canister call token_backend get_token_info
+icp canister call token_backend get_token_info '()'
 ```
 
 ## Project Structure
 
 ```
 token/
-├── dfx.json                 # DFX configuration
+├── icp.yaml                 # icp-cli configuration
 ├── requirements.txt         # Python dependencies
 └── src/
     ├── token_backend/       # Basilisk backend
