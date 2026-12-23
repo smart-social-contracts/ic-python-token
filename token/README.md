@@ -84,3 +84,27 @@ token/
         └── src/
             └── routes/+page.svelte
 ```
+
+## Upgrading a ledger in place
+
+Basilisk 0.11.21 moved stable storage to ic-stable-structures, with no way back to the layout of
+basilisk 0.10. An upgrade keeps a ledger only between builds that share a layout:
+
+| A ledger running | Layout | Upgrade to this build |
+|---|---|---|
+| ic-tokens v0.1.0 (module `a1734ad2…`, realms-gos v0.7.0's `token-backend`) | basilisk 0.11 | keeps everything |
+| this build, or a later one on basilisk 0.11 | basilisk 0.11 | keeps everything |
+| ic-python-token v0.5.2 (`2b9f2595…`) or v0.6.0 (`4944db4e…`) | basilisk 0.10 | refused: the ledger stays as it was |
+
+The refusal is the `post_upgrade` check in `main.py`: it traps when it finds no ledger, so the IC
+keeps the old module and its memory. Before this check, ic-python-token v0.6.0 installed over an
+ic-tokens v0.1.0 ledger answered a supply of 0, no owner, every balance 0 and no transactions.
+
+`tests/upgrade/test_upgrade.py` proves each row on PocketIC: it seeds every starting build,
+upgrades it, and compares everything the ledger answers before and after.
+
+```bash
+cd token
+CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+POCKET_IC_BIN=<pocket-ic server> pytest tests/upgrade -v -s
+```

@@ -38,3 +38,29 @@ jobs:
           ./token/scripts/run_integration_tests.sh
           
           echo '=== Token CI passed! ==='"
+
+  # An upgrade from each released build keeps the ledger, or is refused (token/README.md,
+  # "Upgrading a ledger in place"). PocketIC, against the wasm built from this commit.
+  upgrade:
+    runs-on: ubuntu-latest
+    env:
+      DFX_VERSION: "0.31.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install dependencies
+        run: pip install -r token/requirements.txt pytest pocket-ic==3.1.2
+      # The dfx cache carries the pocket-ic server the tests drive.
+      - name: Install dfx
+        run: |
+          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
+          sudo tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
+          dfx cache install
+          echo "POCKET_IC_BIN=$(dfx cache show)/pocket-ic" >> "$GITHUB_ENV"
+      - name: Build the token wasm
+        working-directory: token
+        run: CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+      - name: Upgrade tests
+        run: pytest token/tests/upgrade -v -s
