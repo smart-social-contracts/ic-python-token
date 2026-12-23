@@ -4,9 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       release_type:
-        description: 'Type of release (patch, minor, major)'
+        description: 'Type of release (patch, minor, major), or rc: a pre-release candidate for staging'
         required: true
         default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - rc
+      rc_of:
+        description: 'For rc: the release the candidate is for (vX.Y.Z-rcN of the next patch, minor or major)'
+        required: false
+        default: 'minor'
         type: choice
         options:
           - patch
@@ -40,9 +50,20 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          ./scripts/bump_version.sh ${{ github.event.inputs.release_type }}
-          NEW_VERSION=$(cat version.txt)
-          echo "VERSION=v${NEW_VERSION}" >> $GITHUB_OUTPUT
+          if [ "${{ github.event.inputs.release_type }}" = rc ]; then
+            # A candidate: vX.Y.Z-rcN of the coming release, N the first unused. version.txt stays as it is, so
+            # the release itself is cut later with the same bump (patch, minor or major).
+            BASE=$(python3 -c "import semver; print(semver.VersionInfo.parse(open('version.txt').read().strip()).bump_${{ github.event.inputs.rc_of }}())")
+            N=1
+            while git rev-parse -q --verify "refs/tags/v${BASE}-rc${N}" >/dev/null; do N=$((N + 1)); done
+            echo "VERSION=v${BASE}-rc${N}" >> $GITHUB_OUTPUT
+            echo "PRERELEASE=true" >> $GITHUB_OUTPUT
+          else
+            ./scripts/bump_version.sh ${{ github.event.inputs.release_type }}
+            NEW_VERSION=$(cat version.txt)
+            echo "VERSION=v${NEW_VERSION}" >> $GITHUB_OUTPUT
+            echo "PRERELEASE=false" >> $GITHUB_OUTPUT
+          fi
       
       - name: Build artifacts
         run: |
@@ -71,18 +92,26 @@ jobs:
           echo "Version: $VERSION" >> /workspace/artifacts/BUILD_INFO.txt'
       
       - name: Commit and push version
+        if: github.event.inputs.release_type != 'rc'
         run: |
           git add version.txt
           git commit -m "Bump version to ${{ steps.version.outputs.VERSION }}"
           git push origin main
+
+      # The commit the tag goes on: the version commit for a release, the commit built for a candidate.
+      - name: Tagged commit
+        id: target
+        run: echo "SHA=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
       
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
           tag_name: ${{ steps.version.outputs.VERSION }}
+          target_commitish: ${{ steps.target.outputs.SHA }}
           name: Release ${{ steps.version.outputs.VERSION }}
           body: |
             ## IC Python Token Release ${{ steps.version.outputs.VERSION }}
+            ${{ steps.version.outputs.PRERELEASE == 'true' && 'Release candidate for staging: not for production.' || '' }}
             
             ### Modules
             - **Token (ICRC-1)**: Fungible token implementation
@@ -111,6 +140,6 @@ jobs:
             artifacts/nft_frontend.did
             artifacts/BUILD_INFO.txt
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.version.outputs.PRERELEASE == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
