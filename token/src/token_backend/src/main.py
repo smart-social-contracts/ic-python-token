@@ -13,6 +13,7 @@ from basilisk import (
     nat8,
     nat64,
     null,
+    post_upgrade,
     query,
     text,
     update,
@@ -328,6 +329,16 @@ def init_(args: InitArgs) -> void:
     logger.info(
         f"Token '{args['name']}' initialized. Supply: {args['total_supply']} to {deployer}"
     )
+
+
+@post_upgrade
+def post_upgrade_() -> void:
+    # Builds on basilisk 0.10 (ic-python-token v0.6.0 and earlier) kept the ledger in
+    # another stable-memory layout, which this build cannot read: an upgrade from one
+    # finds no ledger. Trapping makes the IC refuse the upgrade and keep the old module
+    # and its memory, rather than leave an empty ledger.
+    if OwnerHelper.get_owner() is None:
+        ic.trap("Refusing the upgrade: no ledger in stable memory to keep")
 
 
 @query

@@ -62,3 +62,30 @@ jobs:
           ./token/scripts/run_integration_tests.sh
 
           echo '=== Token CI passed! ==='
+
+  # An upgrade from each released build keeps the ledger, or is refused (token/README.md,
+  # "Upgrading a ledger in place"). PocketIC, against the wasm built from this commit.
+  upgrade:
+    runs-on: ubuntu-latest
+    env:
+      POCKET_IC_SERVER_VERSION: "11.0.0"  # the server pocket-ic 3.1.2 (Python) drives
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install dependencies
+        run: pip install -r token/requirements.txt pytest pocket-ic==3.1.2
+      # The pocket-ic server the tests drive, from DFINITY's PocketIC releases.
+      - name: Install PocketIC
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pocket-ic.gz" \
+            "https://github.com/dfinity/pocketic/releases/download/$POCKET_IC_SERVER_VERSION/pocket-ic-x86_64-linux.gz"
+          gunzip "$RUNNER_TEMP/pocket-ic.gz"
+          chmod +x "$RUNNER_TEMP/pocket-ic"
+          echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
+      - name: Build the token wasm
+        working-directory: token
+        run: CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+      - name: Upgrade tests
+        run: pytest token/tests/upgrade -v -s
