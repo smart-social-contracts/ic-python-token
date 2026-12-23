@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths:
       - 'token/**'
-      - 'scripts/generate_declarations.sh'
+      - 'scripts/**'
       - '.github/workflows/ci-token.yml'
   pull_request:
     branches: [main]
     paths:
       - 'token/**'
-      - 'scripts/generate_declarations.sh'
+      - 'scripts/**'
       - '.github/workflows/ci-token.yml'
   workflow_dispatch:
 
@@ -84,8 +84,12 @@ jobs:
           gunzip "$RUNNER_TEMP/pocket-ic.gz"
           chmod +x "$RUNNER_TEMP/pocket-ic"
           echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
+      # The build release.yml runs (token/scripts/build_canister.sh), with its hash seed: it prints the
+      # module's sha256, 70bd2798... for v0.7.0-rc1's source.
       - name: Build the token wasm
         working-directory: token
-        run: CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+        run: |
+          PYTHONHASHSEED=4 CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+          sha256sum .basilisk/token_backend/token_backend.wasm
       - name: Upgrade tests
         run: pytest token/tests/upgrade -v -s

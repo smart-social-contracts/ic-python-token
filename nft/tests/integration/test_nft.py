@@ -41,7 +41,35 @@ XFAIL_ISSUE_7 = {
 seen = set()
 
 
-def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
+class CallFailed:
+    """What icp_call returns for a call that failed. No assertion matches it: it contains nothing,
+    has no length, equals nothing, and its text holds none of the words the tests look for. (A dict
+    with icp's error text matched "Err" in "Error: ..." and was never empty.)"""
+
+    def __init__(self, stderr: str):
+        self.stderr = stderr
+
+    def __str__(self):
+        return "<call failed>"
+
+    __repr__ = __str__
+
+    def __len__(self):
+        return 0
+
+    def __iter__(self):
+        return iter(())
+
+    def __contains__(self, item):
+        return False
+
+    def __eq__(self, other):
+        return False
+
+    __hash__ = None
+
+
+def icp_call(method: str, args: str = "()", identity: str = None):
     """Call a canister method with icp and return the reply as Python values."""
     cmd = [
         "icp",
@@ -59,7 +87,7 @@ def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         print(f"icp call failed: {result.stderr}")
-        return {"error": result.stderr}
+        return CallFailed(result.stderr)
 
     try:
         return parse_reply(result.stdout)
@@ -79,10 +107,17 @@ def parse_nat(value):
 
 
 def get_principal(identity: str = None) -> str:
-    """Get the principal for an identity."""
-    cmd = ["icp", "identity", "principal", "--identity", identity or DEPLOYER]
+    """Get the principal for an identity. Stops the run if icp fails or prints none: an empty
+    principal would make every "owned by" check pass."""
+    name = identity or DEPLOYER
+    cmd = ["icp", "identity", "principal", "--identity", name]
     result = subprocess.run(cmd, capture_output=True, text=True)
-    return result.stdout.strip()
+    principal = result.stdout.strip()
+    if result.returncode != 0 or not principal:
+        sys.exit(
+            f"cannot read the principal of {name}: {result.stderr.strip() or 'icp printed none'}"
+        )
+    return principal
 
 
 def record(ok: bool, test_name: str, details=()) -> bool:

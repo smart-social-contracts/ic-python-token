@@ -19,7 +19,11 @@ mkdir -p "$OUTPUT_DIR"
 
 # Backend: the Basilisk wasm and its interface (the build icp.yaml runs)
 echo "Building token_backend canister..."
-CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+# PYTHONHASHSEED=4: basilisk orders the lifecycle hooks from a Python set (build_wasm_binary_or_exit.py:88,123),
+# so the module depends on the hash seed. Seed 4 gives v0.7.0-rc1's module
+# 70bd27987a13a39deed8c92f18ea23353d09da306e2c8a9c7c75770d86385516. Remove it once basilisk sorts them.
+PYTHONHASHSEED=4 CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+sha256sum .basilisk/token_backend/token_backend.wasm
 cp .basilisk/token_backend/token_backend.wasm "$OUTPUT_DIR/"
 cp src/token_backend/token_backend.did "$OUTPUT_DIR/"
 gzip -kf "$OUTPUT_DIR/token_backend.wasm"

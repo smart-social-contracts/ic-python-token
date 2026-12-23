@@ -8,8 +8,12 @@ canisters:
     build:
       steps:
         - type: script
+          # PYTHONHASHSEED=4: basilisk orders the lifecycle hooks from a Python set
+          # (build_wasm_binary_or_exit.py:88,123), so the module depends on the hash seed. Seed 4 gives
+          # v0.7.0-rc1's module 70bd27987a13a39deed8c92f18ea23353d09da306e2c8a9c7c75770d86385516.
+          # Remove it once basilisk sorts them.
           commands:
-            - CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+            - PYTHONHASHSEED=4 CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
             - cp .basilisk/token_backend/token_backend.wasm "$ICP_WASM_OUTPUT_PATH"
     init_args: '(record { name = "Simple Token"; symbol = "SMPL"; decimals = 8 : nat8; total_supply = 100_000_000_000_000_000 : nat; fee = 10_000 : nat; test = opt true })'
 

@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths:
       - 'nft/**'
-      - 'scripts/generate_declarations.sh'
+      - 'scripts/**'
       - '.github/workflows/ci-nft.yml'
   pull_request:
     branches: [main]
     paths:
       - 'nft/**'
-      - 'scripts/generate_declarations.sh'
+      - 'scripts/**'
       - '.github/workflows/ci-nft.yml'
   workflow_dispatch:
 
