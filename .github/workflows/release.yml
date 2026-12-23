@@ -103,6 +103,7 @@ jobs:
           tag_name: ${{ steps.version.outputs.VERSION }}
           target_commitish: ${{ steps.target.outputs.SHA }}
           name: Release ${{ steps.version.outputs.VERSION }}
+          # "Known issues": the fix for #7 takes its line out, with XFAIL_ISSUE_7 in nft/tests/integration/test_nft.py.
           body: |
             ## IC Python Token Release ${{ steps.version.outputs.VERSION }}
             ${{ steps.version.outputs.PRERELEASE == 'true' && 'Release candidate for staging: not for production.' || '' }}
@@ -119,6 +120,9 @@ jobs:
             #### NFT (ICRC-7/ICRC-37)
             - `nft_backend.wasm` - NFT backend canister (Basilisk Python)
             - `nft_frontend_dist.tar.gz` - NFT frontend (SvelteKit build), for any asset canister
+            
+            ### Known issues
+            - nft_backend: icrc37_approve_collection and icrc37_revoke_collection_approvals trap (#7); not used by Realms GOS.
           files: |
             artifacts/token_backend.wasm.gz
             artifacts/token_backend.wasm

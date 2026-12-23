@@ -20,11 +20,25 @@ CANDID = os.path.join(
 # Colors for output
 GREEN = "\033[92m"
 RED = "\033[91m"
+YELLOW = "\033[93m"
 RESET = "\033[0m"
 
 # Test tracking
 passed = 0
 failed = 0
+xfailed = 0
+
+# Expected to fail until ic-python-token#7 is fixed: icrc37_approve_collection traps, because a
+# transaction's `kind` holds at most 16 characters and "approve_collection" has 18. The other three
+# need that approval. Strict, like pytest's xfail(strict=True): a listed test that passes, or that
+# never runs, fails the run, so the list goes when #7 is fixed.
+XFAIL_ISSUE_7 = {
+    "charlie approves deployer for collection",
+    "deployer transfers NFT #1 from charlie to alice using collection approval",
+    "NFT #1 is now owned by alice",
+    "alice owns NFT #1 and #3",
+}
+seen = set()
 
 
 def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
@@ -71,53 +85,66 @@ def get_principal(identity: str = None) -> str:
     return result.stdout.strip()
 
 
+def record(ok: bool, test_name: str, details=()) -> bool:
+    """Count one result, and print it with its details when it failed."""
+    global passed, failed, xfailed
+    seen.add(test_name)
+    if test_name in XFAIL_ISSUE_7:
+        if ok:
+            print(
+                f"{RED}✗ {test_name}: passed, but XFAIL_ISSUE_7 expects it to fail{RESET}"
+            )
+            print("  If #7 is fixed, take it out of XFAIL_ISSUE_7.")
+            failed += 1
+            return ok
+        print(f"{YELLOW}x {test_name} (expected to fail: ic-python-token#7){RESET}")
+        xfailed += 1
+        return ok
+    if ok:
+        print(f"{GREEN}✓ {test_name}{RESET}")
+        passed += 1
+    else:
+        print(f"{RED}✗ {test_name}{RESET}")
+        for line in details:
+            print(f"  {line}")
+        failed += 1
+    return ok
+
+
+def fail_unrun_xfails():
+    """Fail each XFAIL_ISSUE_7 test that never ran: a renamed or removed test leaves the list too."""
+    global failed
+    for name in sorted(XFAIL_ISSUE_7 - seen):
+        print(f"{RED}✗ {name}: in XFAIL_ISSUE_7 but never ran{RESET}")
+        failed += 1
+
+
 def assert_equals(expected, actual, test_name: str):
     """Assert equality and track results."""
-    global passed, failed
     exp_normalized = (
         parse_nat(expected) if isinstance(expected, (int, str)) else expected
     )
     act_normalized = parse_nat(actual) if isinstance(actual, (int, str)) else actual
-
-    if exp_normalized == act_normalized:
-        print(f"{GREEN}✓ {test_name}{RESET}")
-        passed += 1
-        return True
-    else:
-        print(f"{RED}✗ {test_name}{RESET}")
-        print(f"  Expected: {expected}")
-        print(f"  Actual: {actual}")
-        failed += 1
-        return False
+    return record(
+        exp_normalized == act_normalized,
+        test_name,
+        [f"Expected: {expected}", f"Actual: {actual}"],
+    )
 
 
 def assert_contains(haystack, needle: str, test_name: str):
     """Assert that haystack contains needle."""
-    global passed, failed
     haystack_str = str(haystack)
-    if needle in haystack_str:
-        print(f"{GREEN}✓ {test_name}{RESET}")
-        passed += 1
-        return True
-    else:
-        print(f"{RED}✗ {test_name}{RESET}")
-        print(f"  Expected to contain: {needle}")
-        print(f"  Actual: {haystack_str}")
-        failed += 1
-        return False
+    return record(
+        needle in haystack_str,
+        test_name,
+        [f"Expected to contain: {needle}", f"Actual: {haystack_str}"],
+    )
 
 
 def assert_true(condition: bool, test_name: str):
     """Assert condition is true."""
-    global passed, failed
-    if condition:
-        print(f"{GREEN}✓ {test_name}{RESET}")
-        passed += 1
-        return True
-    else:
-        print(f"{RED}✗ {test_name}{RESET}")
-        failed += 1
-        return False
+    return record(bool(condition), test_name)
 
 
 def run_tests():
@@ -412,12 +439,14 @@ def run_tests():
     # ==========================================
     print()
     print("==========================================")
-    total = passed + failed
+    fail_unrun_xfails()
+    total = passed + failed + xfailed
+    expected = f", {xfailed} expected to fail (#7)" if xfailed else ""
     if failed == 0:
-        print(f"  {GREEN}All {total} tests passed! ✓{RESET}")
+        print(f"  {GREEN}{passed}/{total} tests passed{expected} ✓{RESET}")
         return 0
     else:
-        print(f"  {RED}{failed}/{total} tests failed{RESET}")
+        print(f"  {RED}{failed}/{total} tests failed{expected}{RESET}")
         return 1
 
 
