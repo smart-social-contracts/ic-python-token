@@ -18,8 +18,8 @@ env/
 # Basilisk
 .basilisk/
 
-# DFX
-.dfx/
+# icp-cli local state (.icp/data holds the committed staging ids)
+.icp/cache/
 
 # IDE
 .idea/

@@ -5,16 +5,25 @@ on:
     branches: [main]
     paths:
       - 'nft/**'
+      - 'scripts/**'
       - '.github/workflows/ci-nft.yml'
   pull_request:
     branches: [main]
     paths:
       - 'nft/**'
+      - 'scripts/**'
       - '.github/workflows/ci-nft.yml'
   workflow_dispatch:
 
 env:
-  ICP_DEV_IMAGE: ghcr.io/smart-social-contracts/icp-dev-env:db60540
+  # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions), as in realms-gos CI.
+  ICP_CLI_VERSION: "1.11.0"
+  # icp fetches its network launcher through api.github.com; unauthenticated that is
+  # 60 requests an hour per runner address.
+  ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+  # DFINITY's candid tool, for the frontend's declarations (scripts/generate_declarations.sh)
+  DIDC_VERSION: "0.6.2"
+  DIDC_SHA256: "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469"
 
 jobs:
   ci:
@@ -23,14 +32,31 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
       
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install icp-cli
+        run: npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}"
+
+      - name: Install didc
+        run: |
+          curl -fsSL "https://github.com/dfinity/candid/releases/download/didc-v${{ env.DIDC_VERSION }}/didc-x86_64-unknown-linux-gnu.tar.xz" -o /tmp/didc.tar.xz
+          echo "${{ env.DIDC_SHA256 }}  /tmp/didc.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/didc.tar.xz -C /tmp
+          sudo install /tmp/didc-x86_64-unknown-linux-gnu/didc /usr/local/bin/didc
+
+      # The frontend builds from the committed declarations: they must be what the .did makes.
+      - name: Check the candid declarations
+        run: scripts/generate_declarations.sh nft --check
+
       - name: Run CI (integration tests)
         run: |
-          docker run --rm \
-            -v "$(pwd):/workspace" \
-            -w /workspace \
-            ${{ env.ICP_DEV_IMAGE }} bash -c "
           set -e
           echo '=== Integration Tests (NFT) ==='
-          cd nft && ./tests/integration/entrypoint.sh && cd ..
-          
-          echo '=== NFT CI passed! ==='"
+          cd nft
+          ./tests/integration/entrypoint.sh
+          cd ..
+
+          echo '=== NFT CI passed! ==='

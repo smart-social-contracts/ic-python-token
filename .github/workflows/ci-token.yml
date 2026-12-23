@@ -5,16 +5,25 @@ on:
     branches: [main]
     paths:
       - 'token/**'
+      - 'scripts/**'
       - '.github/workflows/ci-token.yml'
   pull_request:
     branches: [main]
     paths:
       - 'token/**'
+      - 'scripts/**'
       - '.github/workflows/ci-token.yml'
   workflow_dispatch:
 
 env:
-  ICP_DEV_IMAGE: ghcr.io/smart-social-contracts/icp-dev-env:db60540
+  # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions), as in realms-gos CI.
+  ICP_CLI_VERSION: "1.11.0"
+  # icp fetches its network launcher through api.github.com; unauthenticated that is
+  # 60 requests an hour per runner address.
+  ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+  # DFINITY's candid tool, for the frontend's declarations (scripts/generate_declarations.sh)
+  DIDC_VERSION: "0.6.2"
+  DIDC_SHA256: "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469"
 
 jobs:
   ci:
@@ -23,28 +32,43 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
       
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install icp-cli
+        run: npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}"
+
+      - name: Install didc
+        run: |
+          curl -fsSL "https://github.com/dfinity/candid/releases/download/didc-v${{ env.DIDC_VERSION }}/didc-x86_64-unknown-linux-gnu.tar.xz" -o /tmp/didc.tar.xz
+          echo "${{ env.DIDC_SHA256 }}  /tmp/didc.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/didc.tar.xz -C /tmp
+          sudo install /tmp/didc-x86_64-unknown-linux-gnu/didc /usr/local/bin/didc
+
+      # The frontend builds from the committed declarations: they must be what the .did makes.
+      - name: Check the candid declarations
+        run: scripts/generate_declarations.sh token --check
+
       - name: Run CI (lint + integration tests)
         run: |
-          docker run --rm \
-            -v "$(pwd):/workspace" \
-            -w /workspace \
-            ${{ env.ICP_DEV_IMAGE }} bash -c "
           set -e
           echo '=== Linting ==='
           pip install -q flake8 black isort
           ./token/scripts/run_linters.sh
-          
+
           echo '=== Integration Tests (Token) ==='
           ./token/scripts/run_integration_tests.sh
-          
-          echo '=== Token CI passed! ==='"
+
+          echo '=== Token CI passed! ==='
 
   # An upgrade from each released build keeps the ledger, or is refused (token/README.md,
   # "Upgrading a ledger in place"). PocketIC, against the wasm built from this commit.
   upgrade:
     runs-on: ubuntu-latest
     env:
-      DFX_VERSION: "0.31.0"
+      POCKET_IC_SERVER_VERSION: "11.0.0"  # the server pocket-ic 3.1.2 (Python) drives
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,15 +76,20 @@ jobs:
           python-version: "3.10"
       - name: Install dependencies
         run: pip install -r token/requirements.txt pytest pocket-ic==3.1.2
-      # The dfx cache carries the pocket-ic server the tests drive.
-      - name: Install dfx
+      # The pocket-ic server the tests drive, from DFINITY's PocketIC releases.
+      - name: Install PocketIC
         run: |
-          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
-          sudo tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
-          dfx cache install
-          echo "POCKET_IC_BIN=$(dfx cache show)/pocket-ic" >> "$GITHUB_ENV"
+          curl -fsSL -o "$RUNNER_TEMP/pocket-ic.gz" \
+            "https://github.com/dfinity/pocketic/releases/download/$POCKET_IC_SERVER_VERSION/pocket-ic-x86_64-linux.gz"
+          gunzip "$RUNNER_TEMP/pocket-ic.gz"
+          chmod +x "$RUNNER_TEMP/pocket-ic"
+          echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
+      # The build release.yml runs (token/scripts/build_canister.sh), with its hash seed: it prints the
+      # module's sha256, 70bd2798... for v0.7.0-rc1's source.
       - name: Build the token wasm
         working-directory: token
-        run: CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+        run: |
+          PYTHONHASHSEED=4 CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+          sha256sum .basilisk/token_backend/token_backend.wasm
       - name: Upgrade tests
         run: pytest token/tests/upgrade -v -s

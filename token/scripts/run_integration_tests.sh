@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run integration tests against a real dfx replica
+# Run the integration tests on a local icp-cli network
 # Usage: ./token/scripts/run_integration_tests.sh
 
 set -e

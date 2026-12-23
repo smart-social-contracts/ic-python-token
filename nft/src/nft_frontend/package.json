@@ -4,9 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "setup": "npm i && dfx canister create nft_backend && dfx generate nft_backend && dfx deploy",
     "start": "vite --port 3001",
-    "prebuild": "dfx generate",
     "build": "vite build",
     "format": "prettier --write \"src/**/*.{json,js,jsx,ts,tsx,css,scss}\""
   },

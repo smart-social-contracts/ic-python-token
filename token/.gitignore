@@ -7,14 +7,13 @@
 .DS_Store
 **/.DS_Store
 
-# dfx temporary files
-.dfx/
+# icp-cli local state (.icp/data holds the committed staging ids)
+.icp/cache/
 
 # basilisk build output
 .basilisk/
 
-# generated files
-**/declarations/
+# src/declarations is committed: scripts/generate_declarations.sh makes it from the .did, and CI checks it
 
 # rust
 target/
@@ -45,7 +44,6 @@ dist/
 
 # logs
 *.log
-dfx.log
 
 # test artifacts
 .pytest_cache/

@@ -32,7 +32,7 @@ A Basilisk (Python) implementation of the ICRC-7 (NFT) and ICRC-37 (Approve & Tr
 
 ### Prerequisites
 
-- [DFX](https://internetcomputer.org/docs/current/developer-docs/setup/install) >= 0.15.0
+- [icp-cli](https://github.com/dfinity/icp-cli) (`npm install -g @icp-sdk/icp-cli`)
 - Python 3.10+
 - [Basilisk](https://github.com/smart-social-contracts/basilisk) 0.10.x
 
@@ -45,10 +45,10 @@ cd nft
 pip install -r requirements.txt
 
 # Start local replica
-dfx start --clean --background
+icp network start -d
 
 # Deploy
-dfx deploy
+icp deploy
 ```
 
 ### Configuration
@@ -119,7 +119,7 @@ The canister is initialized with:
 ### Mint an NFT (Test Mode)
 
 ```bash
-dfx canister call nft_backend mint '(record {
+icp canister call nft_backend mint '(record {
     token_id = 1;
     owner = record { owner = principal "aaaaa-aa"; subaccount = null };
     metadata = opt vec {
@@ -132,7 +132,7 @@ dfx canister call nft_backend mint '(record {
 ### Transfer an NFT
 
 ```bash
-dfx canister call nft_backend icrc7_transfer '(vec {
+icp canister call nft_backend icrc7_transfer '(vec {
     record {
         from_subaccount = null;
         to = record { owner = principal "xxxxx-xxxxx-xxxxx"; subaccount = null };
@@ -146,7 +146,7 @@ dfx canister call nft_backend icrc7_transfer '(vec {
 ### Approve a Spender
 
 ```bash
-dfx canister call nft_backend icrc37_approve_tokens '(vec {
+icp canister call nft_backend icrc37_approve_tokens '(vec {
     record {
         token_id = 1;
         approval_info = record {
@@ -163,7 +163,7 @@ dfx canister call nft_backend icrc37_approve_tokens '(vec {
 ### Transfer From (Approved Spender)
 
 ```bash
-dfx canister call nft_backend icrc37_transfer_from '(vec {
+icp canister call nft_backend icrc37_transfer_from '(vec {
     record {
         spender_subaccount = null;
         from_ = record { owner = principal "aaaaa-aa"; subaccount = null };
@@ -179,7 +179,7 @@ dfx canister call nft_backend icrc37_transfer_from '(vec {
 
 ```
 nft/
-├── dfx.json              # DFX configuration
+├── icp.yaml              # icp-cli configuration
 ├── requirements.txt      # Python dependencies
 ├── src/
 │   └── nft_backend/

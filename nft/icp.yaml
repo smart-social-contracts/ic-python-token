@@ -1,0 +1,26 @@
+# The ICRC-7/ICRC-37 NFT collection, built and deployed with icp-cli.
+# `staging` is on mainnet; its canister ids are in .icp/data/mappings/staging.ids.json.
+# The frontend reads the backend id from CANISTER_ID_NFT_BACKEND when it is built
+# (scripts/deploy_*.sh set it).
+
+canisters:
+  - name: nft_backend
+    build:
+      steps:
+        - type: script
+          commands:
+            - CANISTER_CANDID_PATH=src/nft_backend/nft_backend.did python -m basilisk nft_backend src/nft_backend/src/main.py
+            - cp .basilisk/nft_backend/nft_backend.wasm "$ICP_WASM_OUTPUT_PATH"
+    init_args: '(record { name = "Simple NFT"; symbol = "SNFT"; description = opt "A simple ICRC-7/ICRC-37 NFT collection"; supply_cap = null; test = opt true })'
+
+  - name: nft_frontend
+    recipe:
+      type: "@dfinity/asset-canister@v2.2.0"
+      configuration:
+        dir: src/nft_frontend/dist
+        build:
+          - cd src/nft_frontend && npm install && npm run build
+
+environments:
+  - name: staging
+    network: ic

@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """
 Integration tests for ICRC-1 token backend.
-Uses dfx canister calls with --output json to test the deployed canister.
+Calls the deployed canister with icp and reads its Candid replies.
 """
 
-import json
+import os
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts"))
+from candid_text import parse_reply  # noqa: E402
+
+# The identity entrypoint.sh deploys with; it owns the initial supply.
+DEPLOYER = "test_deployer"
+CANDID = os.path.join(
+    os.path.dirname(__file__), "..", "..", "src", "token_backend", "token_backend.did"
+)
 
 # Colors for output
 GREEN = "\033[92m"
@@ -18,20 +27,29 @@ passed = 0
 failed = 0
 
 
-def dfx_call(method: str, args: str = "()", identity: str = None) -> dict:
-    """Call a canister method using dfx and return JSON result."""
-    cmd = ["dfx", "canister", "call", "token_backend", method, args, "--output", "json"]
-    if identity:
-        cmd.extend(["--identity", identity])
+def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
+    """Call a canister method with icp and return the reply as Python values."""
+    cmd = [
+        "icp",
+        "canister",
+        "call",
+        "token_backend",
+        method,
+        args,
+        "--candid",
+        CANDID,
+        "--identity",
+        identity or DEPLOYER,
+    ]
 
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
-        print(f"dfx call failed: {result.stderr}")
+        print(f"icp call failed: {result.stderr}")
         return {"error": result.stderr}
 
     try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
+        return parse_reply(result.stdout)
+    except ValueError:
         return {"raw": result.stdout.strip()}
 
 
@@ -49,10 +67,7 @@ def parse_nat(value):
 
 def get_principal(identity: str = None) -> str:
     """Get the principal for an identity."""
-    cmd = ["dfx", "identity", "get-principal"]
-    if identity:
-        cmd.extend(["--identity", identity])
-
+    cmd = ["icp", "identity", "principal", "--identity", identity or DEPLOYER]
     result = subprocess.run(cmd, capture_output=True, text=True)
     return result.stdout.strip()
 
@@ -126,24 +141,24 @@ def run_tests():
     # ==========================================
     print("--- ICRC-1 Query Tests ---")
 
-    result = dfx_call("icrc1_name")
+    result = icp_call("icrc1_name")
     assert_equals("Simple Token", result, "icrc1_name returns correct name")
 
-    result = dfx_call("icrc1_symbol")
+    result = icp_call("icrc1_symbol")
     assert_equals("SMPL", result, "icrc1_symbol returns correct symbol")
 
-    result = dfx_call("icrc1_decimals")
+    result = icp_call("icrc1_decimals")
     assert_equals(8, result, "icrc1_decimals returns 8")
 
-    result = dfx_call("icrc1_fee")
+    result = icp_call("icrc1_fee")
     assert_equals(10000, result, "icrc1_fee returns 10000")
 
-    result = dfx_call("icrc1_total_supply")
+    result = icp_call("icrc1_total_supply")
     assert_equals(
         100000000000000000, result, "icrc1_total_supply returns initial supply"
     )
 
-    result = dfx_call("is_test_mode")
+    result = icp_call("is_test_mode")
     assert_equals(True, result, "is_test_mode returns true")
 
     # ==========================================
@@ -152,13 +167,13 @@ def run_tests():
     print()
     print("--- Balance Tests ---")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_balance_of",
         f'(record {{ owner = principal "{deployer}"; subaccount = null }})',
     )
     assert_equals(100000000000000000, result, "deployer has initial supply")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_balance_of",
         f'(record {{ owner = principal "{alice}"; subaccount = null }})',
     )
@@ -171,7 +186,7 @@ def run_tests():
     print("--- Transfer Tests ---")
 
     transfer_amount = 100000000  # 1 token
-    result = dfx_call(
+    result = icp_call(
         "icrc1_transfer",
         f'(record {{ to = record {{ owner = principal "{alice}"; subaccount = null }}; amount = {transfer_amount} : nat; fee = null; memo = null; from_subaccount = null; created_at_time = null }})',
     )
@@ -180,7 +195,7 @@ def run_tests():
         "transfer from deployer to alice succeeds",
     )
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_balance_of",
         f'(record {{ owner = principal "{alice}"; subaccount = null }})',
     )
@@ -196,7 +211,7 @@ def run_tests():
     subaccount_hex = "\\69\\6e\\76\\6f\\69\\63\\65\\31\\32\\33\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00\\00"
     subaccount_blob = f'blob "{subaccount_hex}"'
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_transfer",
         f'(record {{ to = record {{ owner = principal "{bob}"; subaccount = opt {subaccount_blob} }}; amount = 50000000 : nat; fee = null; memo = null; from_subaccount = null; created_at_time = null }})',
     )
@@ -205,7 +220,7 @@ def run_tests():
         "transfer to subaccount succeeds",
     )
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_balance_of",
         f'(record {{ owner = principal "{bob}"; subaccount = opt {subaccount_blob} }})',
     )
@@ -217,7 +232,7 @@ def run_tests():
     print()
     print("--- Insufficient Balance Tests ---")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_transfer",
         f'(record {{ to = record {{ owner = principal "{bob}"; subaccount = null }}; amount = 1000000 : nat; fee = null; memo = null; from_subaccount = null; created_at_time = null }})',
         identity="test_charlie",
@@ -238,7 +253,7 @@ def run_tests():
     print()
     print("--- Bad Fee Tests ---")
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_transfer",
         f'(record {{ to = record {{ owner = principal "{bob}"; subaccount = null }}; amount = 1 : nat; fee = opt (1 : nat); memo = null; from_subaccount = null; created_at_time = null }})',
     )
@@ -259,7 +274,7 @@ def run_tests():
     print("--- Mint Tests (Test Mode) ---")
 
     mint_amount = 500000000
-    result = dfx_call(
+    result = icp_call(
         "mint",
         f'(record {{ to = record {{ owner = principal "{charlie}"; subaccount = null }}; amount = {mint_amount} : nat }})',
         identity="test_charlie",
@@ -269,7 +284,7 @@ def run_tests():
         "mint in test mode succeeds",
     )
 
-    result = dfx_call(
+    result = icp_call(
         "icrc1_balance_of",
         f'(record {{ owner = principal "{charlie}"; subaccount = null }})',
     )
@@ -282,7 +297,7 @@ def run_tests():
     print("--- Transfer from Minted Tokens ---")
 
     charlie_transfer = 100000000
-    result = dfx_call(
+    result = icp_call(
         "icrc1_transfer",
         f'(record {{ to = record {{ owner = principal "{alice}"; subaccount = null }}; amount = {charlie_transfer} : nat; fee = null; memo = null; from_subaccount = null; created_at_time = null }})',
         identity="test_charlie",
@@ -293,7 +308,7 @@ def run_tests():
     )
 
     # Alice should now have 100_000_000 + 100_000_000 = 200_000_000
-    result = dfx_call(
+    result = icp_call(
         "icrc1_balance_of",
         f'(record {{ owner = principal "{alice}"; subaccount = null }})',
     )
@@ -305,12 +320,12 @@ def run_tests():
     print()
     print("--- Metadata Tests ---")
 
-    result = dfx_call("get_token_info")
+    result = icp_call("get_token_info")
     assert_true(isinstance(result, dict), "get_token_info returns dict")
     assert_equals("Simple Token", result.get("name"), "get_token_info has correct name")
     assert_equals("SMPL", result.get("symbol"), "get_token_info has correct symbol")
 
-    result = dfx_call("get_owner")
+    result = icp_call("get_owner")
     assert_equals(deployer, result, "get_owner returns deployer principal")
 
     # ==========================================
@@ -319,7 +334,7 @@ def run_tests():
     print()
     print("--- Transaction History Tests ---")
 
-    result = dfx_call(
+    result = icp_call(
         "get_account_transactions",
         f'(record {{ account = record {{ owner = principal "{alice}"; subaccount = null }}; start = null; max_results = 10 : nat }})',
     )
@@ -328,20 +343,20 @@ def run_tests():
         "get_account_transactions returns result",
     )
 
-    result = dfx_call("get_transactions", "(0 : nat, 10 : nat)")
+    result = icp_call("get_transactions", "(0 : nat, 10 : nat)")
     assert_true(isinstance(result, dict), "get_transactions returns dict")
     assert_true(
         "transactions" in result or "transactions" in str(result),
         "get_transactions has transactions",
     )
 
-    result = dfx_call("get_top_holders", "(5 : nat)")
+    result = icp_call("get_top_holders", "(5 : nat)")
     assert_true(
         isinstance(result, list) or "address" in str(result),
         "get_top_holders returns holders",
     )
 
-    result = dfx_call("get_token_distribution")
+    result = icp_call("get_token_distribution")
     assert_true(isinstance(result, dict), "get_token_distribution returns dict")
 
     # ==========================================
