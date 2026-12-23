@@ -139,4 +139,5 @@ service : (InitArgs) -> {
   "get_transactions" : (nat, nat) -> (TransactionListResponse) query;
   "get_transaction" : (nat) -> (opt TransactionDetailResponse) query;
   "get_top_holders" : (nat) -> (vec HolderInfo) query;
+  "__get_candid_interface_tmp_hack" : () -> (text) query;
 }

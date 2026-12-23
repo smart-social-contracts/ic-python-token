@@ -141,6 +141,7 @@ export const idlFactory = ({ IDL }) => {
     'success' : IDL.Bool,
   });
   return IDL.Service({
+    '__get_candid_interface_tmp_hack' : IDL.Func([], [IDL.Text], ['query']),
     'get_account_transactions' : IDL.Func(
         [GetAccountTransactionsRequest],
         [GetTransactionsResult],

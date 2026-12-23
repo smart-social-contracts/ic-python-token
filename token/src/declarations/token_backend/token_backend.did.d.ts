@@ -378,6 +378,7 @@ export type UtxosFilter = { 'Page' : Uint8Array | number[] } |
   { 'MinConfirmations' : number };
 export interface ValueTooLarge { 'max' : number, 'given' : number }
 export interface _SERVICE {
+  '__get_candid_interface_tmp_hack' : ActorMethod<[], string>,
   'get_account_transactions' : ActorMethod<
     [GetAccountTransactionsRequest],
     GetTransactionsResult
