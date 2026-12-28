@@ -1,6 +1,6 @@
 <script>
   import "../../index.scss";
-  import { backend } from "$lib/canisters";
+  import { backend, tokenInfo } from "$lib/canisters";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
   import { goto } from "$app/navigation";
@@ -46,7 +46,7 @@
     error = null;
     try {
       const [info, result] = await Promise.all([
-        backend.get_token_info(),
+        tokenInfo(),
         backend.get_transactions(BigInt(currentPage), BigInt(pageSize)),
       ]);
       decimals = Number(info.decimals);

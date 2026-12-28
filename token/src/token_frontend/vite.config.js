@@ -1,7 +1,6 @@
 import { fileURLToPath, URL } from 'url';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
-import environment from 'vite-plugin-environment';
 import dotenv from 'dotenv';
 import { execSync } from 'child_process';
 
@@ -22,6 +21,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(version),
     __COMMIT_HASH__: JSON.stringify(commitHash),
     __BUILD_TIME__: JSON.stringify(buildTime),
+    __TOKEN_BACKEND__: JSON.stringify(process.env.CANISTER_ID_TOKEN_BACKEND || ''),
   },
   build: {
     emptyOutDir: true,
@@ -36,16 +36,17 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:4943",
+        target: "http://127.0.0.1:8000",
         changeOrigin: true,
       },
     },
   },
-  plugins: [
-    sveltekit(),
-    environment("all", { prefix: "CANISTER_" }),
-    environment("all", { prefix: "DFX_" }),
-  ],
+  plugins: [sveltekit()],
+  test: {
+    environment: 'jsdom',
+    include: ['tests/unit/**/*.test.js'],
+    coverage: { include: ['src/lib/**'], thresholds: { lines: 95, statements: 95, functions: 95 } },
+  },
   resolve: {
     alias: [
       {
@@ -55,6 +56,6 @@ export default defineConfig({
         ),
       },
     ],
-    dedupe: ['@dfinity/agent'],
+    ...(process.env.VITEST ? { conditions: ['browser'] } : {}),
   },
 });

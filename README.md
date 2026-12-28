@@ -40,7 +40,8 @@ An ICRC-1 token implementation using `basilisk`, `ic_python_db`, and `ic_python_
 - **SvelteKit Frontend** - Modern web interface with:
   - Token information display
   - Token distribution pie chart visualization
-  - Mint tokens UI (when test mode is enabled)
+  - Sign-in with Internet Identity: balance, transfers, and minting when test mode is enabled
+  - Payment links that fill in a transfer
 - **Test Mode** - Optional public minting for testing purposes
 - **Transaction Indexer** - Built-in transaction history tracking
 

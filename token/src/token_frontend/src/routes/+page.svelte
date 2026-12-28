@@ -1,7 +1,7 @@
 <script>
   import "../index.scss";
-  import { backend } from "$lib/canisters";
-  import { Principal } from "@dfinity/principal";
+  import { backend, tokenInfo } from "$lib/canisters";
+  import Wallet from "$lib/Wallet.svelte";
   import { onMount, onDestroy } from "svelte";
   import { Chart, PieController, ArcElement, Tooltip, Legend } from "chart.js";
 
@@ -16,12 +16,6 @@
   let error = null;
 
   let testMode = false;
-  let myPrincipal = "";
-  let mintRecipient = "";
-  let mintAmount = "";
-  let minting = false;
-  let mintResult = null;
-  let mintError = null;
 
   let distributionLoading = true;
   let distributionError = null;
@@ -61,14 +55,6 @@
     return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
   }
 
-  function parseAmount(amountStr, dec) {
-    const value = parseFloat(amountStr);
-    if (isNaN(value) || value <= 0) {
-      return null;
-    }
-    return BigInt(Math.floor(value * Math.pow(10, dec)));
-  }
-
   function truncateAddress(address) {
     if (!address) return "—";
     if (address.length <= 16) return address;
@@ -88,7 +74,7 @@
   }
 
   async function refreshTokenInfo() {
-    const info = await backend.get_token_info();
+    const info = await tokenInfo();
     totalSupply = formatSupply(info.total_supply, decimals);
   }
 
@@ -204,56 +190,15 @@
     }
   }
 
-  async function handleMint() {
-    mintResult = null;
-    mintError = null;
-
-    const recipient = mintRecipient.trim() || myPrincipal;
-    const amount = parseAmount(mintAmount, decimals);
-
-    if (!amount) {
-      mintError = "Please enter a valid amount greater than 0";
-      return;
-    }
-
-    let recipientPrincipal;
-    try {
-      recipientPrincipal = Principal.fromText(recipient);
-    } catch (e) {
-      mintError = "Invalid recipient principal address";
-      return;
-    }
-
-    minting = true;
-    try {
-      const result = await backend.mint({
-        to: { owner: recipientPrincipal, subaccount: [] },
-        amount: amount,
-      });
-
-      if (result.success) {
-        mintResult = `Minted ${mintAmount} ${tokenSymbol}`;
-        mintAmount = "";
-        await refreshTokenInfo();
-        await loadDistribution();
-        await loadRecentTransactions();
-      } else {
-        mintError = result.error?.[0] || "Mint operation failed";
-      }
-    } catch (e) {
-      console.error("Mint error:", e);
-      mintError = e.message || "Failed to mint tokens";
-    } finally {
-      minting = false;
-    }
+  async function refresh() {
+    await Promise.all([refreshTokenInfo(), loadDistribution(), loadRecentTransactions()]);
   }
 
   onMount(async () => {
     try {
-      const [info, isTestMode, principal] = await Promise.all([
-        backend.get_token_info(),
+      const [info, isTestMode] = await Promise.all([
+        tokenInfo(),
         backend.is_test_mode(),
-        backend.get_my_principal(),
       ]);
       tokenName = info.name;
       tokenSymbol = info.symbol;
@@ -261,7 +206,6 @@
       fee = Number(info.fee);
       totalSupply = formatSupply(info.total_supply, decimals);
       testMode = isTestMode;
-      myPrincipal = principal;
       loading = false;
 
       await Promise.all([
@@ -282,6 +226,8 @@
   });
 </script>
 
+<svelte:head><title>{tokenName}</title></svelte:head>
+
 <main>
   <div class="dashboard">
     <header class="dashboard-header">
@@ -298,6 +244,8 @@
     {:else if error}
       <div class="error">{error}</div>
     {:else}
+      <Wallet symbol={tokenSymbol} {decimals} {fee} {testMode} on:change={refresh} />
+
       <!-- Stats Cards -->
       <div class="stats-grid">
         <div class="stat-card">
@@ -420,48 +368,6 @@
           </table>
         {/if}
       </div>
-
-      <!-- Mint Section (Test Mode Only) -->
-      {#if testMode}
-        <div class="card mint-card">
-          <h2>🧪 Mint Tokens (Test Mode)</h2>
-          <div class="mint-form">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="recipient">Recipient</label>
-                <input
-                  type="text"
-                  id="recipient"
-                  bind:value={mintRecipient}
-                  placeholder={truncateAddress(myPrincipal)}
-                  disabled={minting}
-                />
-              </div>
-              <div class="form-group amount-group">
-                <label for="amount">Amount</label>
-                <input
-                  type="number"
-                  id="amount"
-                  bind:value={mintAmount}
-                  placeholder="0.00"
-                  min="0"
-                  step="any"
-                  disabled={minting}
-                />
-              </div>
-              <button class="mint-button" on:click={handleMint} disabled={minting}>
-                {minting ? "..." : "Mint"}
-              </button>
-            </div>
-            {#if mintResult}
-              <div class="mint-success">{mintResult}</div>
-            {/if}
-            {#if mintError}
-              <div class="mint-error">{mintError}</div>
-            {/if}
-          </div>
-        </div>
-      {/if}
     {/if}
   </div>
 </main>

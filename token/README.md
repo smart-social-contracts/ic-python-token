@@ -6,7 +6,7 @@ A simple ICRC-1 token implementation using Basilisk (Python CDK for the Internet
 
 - **ICRC-1 Standard Compliant**: Implements core ICRC-1 token standard methods
 - **Basilisk Backend**: Written in Python using Basilisk CDK
-- **Simple Frontend**: Displays token name and total supply
+- **Frontend**: supply, holders and transactions; signed in with Internet Identity: balance, transfers, and minting in test mode
 - **Persistent Storage**: Uses `ic-python-db` for balance storage
 
 ## Token Configuration
@@ -53,6 +53,21 @@ icp deploy
 ```
 
 The frontend will be available at the URL shown after deployment.
+
+## The page on a site
+
+The page reads its ledger from `/canister_ids.js`, next to `index.html`:
+
+```js
+globalThis.__CANISTER_IDS = {"token_backend": "<ledger>", "derivation_origin": "https://gos.earth"};
+```
+
+- `derivation_origin` (optional) gives people the principal they have on that site, whose
+  `/.well-known/ii-alternative-origins` must list the page's own address.
+- `/?to=<principal>&subaccount=<hex>&amount=<tokens>` fills in a transfer, for example to pay an invoice.
+- `/?backend=<ledger>` shows another ledger, without sign-in.
+
+`scripts/run_page_tests.sh` tests the page in a browser and records it on video.
 
 ## Testing with icp
 

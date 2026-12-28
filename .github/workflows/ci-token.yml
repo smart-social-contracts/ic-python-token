@@ -93,3 +93,40 @@ jobs:
           sha256sum .basilisk/token_backend/token_backend.wasm
       - name: Upgrade tests
         run: pytest token/tests/upgrade -v -s
+
+  # The token page: its unit tests, and signing in, minting and paying in a browser, on video.
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: token/package-lock.json
+      - name: Install the page's packages and run its unit tests
+        working-directory: token
+        run: |
+          npm ci
+          npm test
+      - name: Install icp-cli, the browser and the backend's packages
+        working-directory: token/src/token_frontend
+        run: |
+          npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}" & icp=$!
+          npx playwright install --with-deps chromium
+          wait "$icp"
+          pip install -q -r ../../requirements.txt
+      - name: Build the token wasm
+        working-directory: token
+        run: PYTHONHASHSEED=4 CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
+      - name: Browser tests
+        run: ./token/scripts/run_page_tests.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: token-page-videos
+          path: token/src/token_frontend/test-results/
