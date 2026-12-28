@@ -96,7 +96,7 @@ jobs:
 
   # The token page: its unit tests, and signing in, minting and paying in a browser, on video.
   page:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Playwright 1.57 has no browser for 26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
