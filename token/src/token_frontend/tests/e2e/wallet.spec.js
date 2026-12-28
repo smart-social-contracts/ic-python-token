@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { Actor, HttpAgent } from "@icp-sdk/core/agent";
-import { Ed25519KeyIdentity } from "@icp-sdk/core/identity";
 import { Principal } from "@icp-sdk/core/principal";
 import { idlFactory } from "../../../declarations/token_backend/token_backend.did.js";
-import { signIn } from "./session.js";
 
 const REALM = "ryjl3-tyaaa-aaaaa-aaaba-cai";
 const INVOICE = "00".repeat(31) + "2a";
@@ -19,22 +17,27 @@ async function held(owner, subaccount) {
   });
 }
 
+/** Signs in as a new person. The local Internet Identity asks for a number in a prompt, in place of a passkey. */
+async function signIn(page) {
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Sign in with Internet Identity" }).click();
+  const popup = await opened;
+  popup.on("dialog", (prompt) => prompt.accept(String(Date.now() % 1_000_000)));
+  await popup.getByRole("button", { name: "Create", exact: true }).click();
+  await popup.getByRole("button", { name: "Create with passkey" }).click();
+  await popup.getByRole("textbox").fill("Test person");
+  await popup.getByRole("button", { name: "Create identity" }).click();
+  await popup.getByRole("button", { name: "Continue", exact: true }).click();
+}
+
 test("a person signs in, mints test money and pays an invoice from its link", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Test money Dashboard/ })).toBeVisible();
   await expect(page.getByText("TEST has no real value")).toBeVisible();
 
-  const window = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Sign in with Internet Identity" }).click();
-  const popup = await window;
-  await expect(popup.getByRole("button", { name: "Sign in with passkey" })).toBeVisible();
-  await popup.close();
-
-  const user = Ed25519KeyIdentity.generate();
-  const me = user.getPrincipal().toText();
-  await signIn(page, user);
-  await expect(page.getByTestId("principal")).toHaveText(me);
+  await signIn(page);
   await expect(page.getByTestId("balance")).toHaveText("0 TEST");
+  const me = await page.getByTestId("principal").innerText();
 
   await page.getByRole("button", { name: "Mint" }).click();
   await expect(page.getByRole("status")).toHaveText("Minted 1,000 TEST");
