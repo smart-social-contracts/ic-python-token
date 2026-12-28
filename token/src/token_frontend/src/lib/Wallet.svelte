@@ -1,9 +1,9 @@
 <script>
-  import { createEventDispatcher, onMount } from "svelte";
+  import { createEventDispatcher, onDestroy, onMount } from "svelte";
   import { parseAccount, paymentFromLink, transferError } from "./account.js";
   import { formatUnits, parseAmount } from "./amount.js";
   import { backend, config, ledgerAs } from "./canisters.js";
-  import { currentIdentity, signIn, signOut } from "./session.js";
+  import { currentIdentity, isSignedIn, onSessionChange, signIn, signOut } from "./session.js";
 
   export let symbol;
   export let decimals;
@@ -11,7 +11,7 @@
   export let testMode;
 
   const changed = createEventDispatcher();
-  const asked = paymentFromLink(window.location.search);
+  let asked = paymentFromLink(window.location.search);
 
   let ledger = null;
   let principal = "";
@@ -24,15 +24,16 @@
 
   const tokens = (units) => `${formatUnits(units, decimals)} ${symbol}`;
 
-  async function readBalance() {
-    balance = await ledger.get_my_balance();
-  }
-
   async function enter(identity) {
     if (!identity) return;
     ledger = ledgerAs(identity);
     principal = identity.getPrincipal().toText();
-    await readBalance();
+    balance = await ledger.get_my_balance();
+  }
+
+  function forget() {
+    ledger = balance = null;
+    principal = "";
   }
 
   /** Run one action at a time and show how it ended next to its form. */
@@ -44,6 +45,10 @@
     } catch (e) {
       console.error(`${form} failed:`, e);
       notice = { form, error: true, text: e.message || `The ${form} failed` };
+      if (principal && !isSignedIn()) {
+        forget();
+        notice = { form: "sign-in", error: true, text: "Your sign-in has ended: sign in again" };
+      }
     } finally {
       busy = "";
     }
@@ -55,27 +60,28 @@
     return units;
   }
 
-  async function settled() {
-    if (ledger) await readBalance();
-    changed("change");
-  }
+  const isMe = (account) => account.owner.toText() === principal && !account.subaccount.length;
 
   const enterWithII = () => run("sign-in", async () => enter(await signIn()));
 
   const leave = () =>
     run("sign-out", async () => {
-      await signOut();
-      ledger = balance = null;
-      principal = "";
+      try {
+        await signOut();
+      } finally {
+        forget();
+      }
     });
 
   const mint = () =>
     run("mint", async () => {
       if (!mintTo.trim() && !principal) throw new Error("Sign in, or enter who gets the tokens");
       const units = amountOf(mintAmount);
-      const result = await (ledger || backend).mint({ to: parseAccount(mintTo.trim() || principal), amount: units });
+      const recipient = parseAccount(mintTo.trim() || principal);
+      const result = await (ledger || backend).mint({ to: recipient, amount: units });
       if (!result.success) throw new Error(result.error[0] || "The ledger refused to mint");
-      await settled();
+      if (isMe(recipient)) balance = result.new_balance[0];
+      changed("change");
       return `Minted ${tokens(units)}`;
     });
 
@@ -83,23 +89,35 @@
     run("transfer", async () => {
       const recipient = parseAccount(to, subaccount);
       const units = amountOf(amount);
-      const result = await ledger.icrc1_transfer({
-        to: recipient,
-        amount: units,
-        fee: [BigInt(fee)],
-        memo: [],
-        from_subaccount: [],
-        created_at_time: [],
-      });
+      const result = await ledger
+        .icrc1_transfer({
+          to: recipient,
+          amount: units,
+          fee: [BigInt(fee)],
+          memo: [],
+          from_subaccount: [],
+          created_at_time: [],
+        })
+        .catch((e) => {
+          console.error("The ledger's answer was lost:", e);
+          throw new Error("No answer from the ledger. Reload and check your balance before you send it again");
+        });
       if (result.Err) throw new Error(transferError(result.Err, tokens));
+      balance -= BigInt(fee) + (isMe(recipient) ? 0n : units);
       to = subaccount = amount = "";
-      await settled();
+      asked = {};
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+      changed("change");
       return `Sent ${tokens(units)}, transaction #${result.Ok}`;
     });
 
+  let stop = () => {};
   onMount(async () => {
-    if (config.canSignIn) await run("sign-in", async () => enter(await currentIdentity()));
+    if (!config.canSignIn) return;
+    stop = onSessionChange(() => principal && !busy && !isSignedIn() && forget());
+    await run("sign-in", async () => enter(await currentIdentity()));
   });
+  onDestroy(() => stop());
 </script>
 
 <div class="wallet">

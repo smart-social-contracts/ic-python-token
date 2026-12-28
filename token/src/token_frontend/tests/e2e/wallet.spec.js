@@ -48,6 +48,8 @@ test("a person signs in, mints test money and pays an invoice from its link", as
   await expect(page.getByRole("status")).toContainText("Sent 50 TEST");
   await expect(page.getByTestId("balance")).toHaveText("949.9999 TEST");
   expect((await held(REALM, INVOICE)) - before).toBe(5_000_000_000n);
+  expect(await held(me)).toBe(94_999_990_000n);
+  await expect(page).toHaveURL("/");
 
   await page.getByLabel("Subaccount").fill("");
   await page.getByLabel("To (principal)").fill(REALM);
@@ -69,4 +71,6 @@ test("a link to another ledger can be looked at, not signed in to", async ({ pag
   await expect(page.getByRole("heading", { name: /Other token Dashboard/ })).toBeVisible();
   await expect(page.getByText(/you can look at it but not sign in/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Sign in|^Mint$|^Send$/ })).toHaveCount(0);
+  await page.getByRole("link", { name: /View All/ }).click();
+  await expect(page).toHaveURL(`/txs?backend=${OTHER_BACKEND}`);
 });

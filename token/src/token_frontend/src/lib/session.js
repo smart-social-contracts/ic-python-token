@@ -23,3 +23,9 @@ export async function signIn() {
 }
 
 export const signOut = () => authClient().signOut();
+
+/** Whether this browser still records a sign-in: another tab may have ended it, or it expired. */
+export const isSignedIn = () => authClient().isAuthenticated();
+
+/** Calls `listener` when that may have changed; returns how to stop. */
+export const onSessionChange = (listener) => authClient().subscribe(listener);

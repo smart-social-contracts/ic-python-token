@@ -19,6 +19,13 @@ describe("resolveConfig", () => {
     expect(resolveConfig({ location: at("https://test-money.example/?backend=other") }).canSignIn).toBe(false);
   });
 
+  it("keeps the ledger a link asked for from page to page", () => {
+    const pageOf = (url) => resolveConfig({ location: at(url) }).pageOf;
+    expect(pageOf("https://test-money.example/")("/txs")).toBe("/txs");
+    const other = pageOf("https://test-money.example/?backend=other");
+    expect([other("/txs"), other("/txs?page=2")]).toEqual(["/txs?backend=other", "/txs?page=2&backend=other"]);
+  });
+
   it("has no ledger when nobody names one", () =>
     expect(resolveConfig({ location: at("https://test-money.example/") })).toMatchObject({
       backend: "",
@@ -26,9 +33,9 @@ describe("resolveConfig", () => {
     }));
 
   it("trusts only a local network's own root key", () => {
-    expect(resolveConfig({ location: at("https://test-money.example/") }).agentOptions).toEqual({
-      host: "https://icp-api.io",
-    });
+    const mainnet = resolveConfig({ location: at("https://test-money.example/") });
+    expect(mainnet.agentOptions).toEqual({ host: "https://icp-api.io" });
+    expect(mainnet.authOptions).toEqual({ agentOptions: mainnet.agentOptions });
     for (const url of ["http://page.localhost:8000/", "http://127.0.0.1:8000/"])
       expect(resolveConfig({ location: at(url) }).agentOptions).toEqual({
         host: at(url).origin,
@@ -38,7 +45,7 @@ describe("resolveConfig", () => {
 
   it("signs in with the principals of the origin the site names", () => {
     const ids = { derivation_origin: "https://gos.earth", internet_identity: "https://id.ai" };
-    expect(resolveConfig({ ids, location: at("https://test-money.example/") }).authOptions).toEqual({
+    expect(resolveConfig({ ids, location: at("https://test-money.example/") }).authOptions).toMatchObject({
       derivationOrigin: "https://gos.earth",
     });
   });

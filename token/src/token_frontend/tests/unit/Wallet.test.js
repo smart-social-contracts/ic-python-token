@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   config: { canSignIn: true },
   backend: { mint: vi.fn() },
   ledger: { get_my_balance: vi.fn(), mint: vi.fn(), icrc1_transfer: vi.fn() },
-  session: { currentIdentity: vi.fn(), signIn: vi.fn(), signOut: vi.fn() },
+  session: { currentIdentity: vi.fn(), isSignedIn: vi.fn(), onSessionChange: vi.fn(), signIn: vi.fn(), signOut: vi.fn() },
 }));
 vi.mock("../../src/lib/canisters.js", () => ({
   config: mocks.config,
@@ -34,6 +34,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.config.canSignIn = true;
   mocks.session.currentIdentity.mockResolvedValue(me);
+  mocks.session.isSignedIn.mockReturnValue(true);
+  mocks.session.onSessionChange.mockReturnValue(() => {});
   mocks.ledger.get_my_balance.mockResolvedValue(0n);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -65,10 +67,10 @@ it("says why a sign-in failed", async () => {
 });
 
 it("mints to the signed-in person", async () => {
-  mocks.ledger.mint.mockResolvedValue({ success: true, error: [] });
+  mocks.ledger.mint.mockResolvedValue({ success: true, error: [], new_balance: [100_000_000_000n] });
   open();
   await signedIn();
-  mocks.ledger.get_my_balance.mockResolvedValue(100_000_000_000n);
+  mocks.ledger.get_my_balance.mockRejectedValue(new Error("Failed to fetch"));
   await click("Mint");
   expect((await screen.findByRole("status")).textContent).toBe("Minted 1,000 TEST");
   const [{ to, amount }] = mocks.ledger.mint.mock.calls[0];
@@ -99,6 +101,7 @@ it("mints to somebody else without a sign-in, but never to nobody", async () => 
 
 it("pays the invoice a link names, once the person sends it", async () => {
   mocks.ledger.icrc1_transfer.mockResolvedValue({ Ok: 7n });
+  mocks.ledger.get_my_balance.mockResolvedValueOnce(100_000_000_000n).mockRejectedValue(new Error("Failed to fetch"));
   open({ search: `?to=${REALM}&subaccount=${INVOICE}&amount=50` });
   await signedIn();
   expect(mocks.ledger.icrc1_transfer).not.toHaveBeenCalled();
@@ -112,6 +115,8 @@ it("pays the invoice a link names, once the person sends it", async () => {
     [10_000n],
   ]);
   expect(screen.getByLabelText("To (principal)").value).toBe("");
+  expect(screen.getByTestId("balance").textContent).toBe("949.9999 TEST");
+  expect(window.location.search).toBe("");
 });
 
 it("keeps the form and says what is wrong when a transfer fails", async () => {
@@ -126,9 +131,52 @@ it("keeps the form and says what is wrong when a transfer fails", async () => {
   await click("Send");
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("you have 1 TEST"));
   expect(screen.getByLabelText("To (principal)").value).toBe(REALM);
-  mocks.ledger.icrc1_transfer.mockRejectedValueOnce({});
+  mocks.ledger.icrc1_transfer.mockRejectedValueOnce(new Error("Failed to fetch"));
   await click("Send");
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The transfer failed"));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("check your balance before you send"));
+});
+
+it("takes only the fee when somebody pays themselves", async () => {
+  mocks.ledger.icrc1_transfer.mockResolvedValue({ Ok: 1n });
+  mocks.ledger.get_my_balance.mockResolvedValue(100_000_000n);
+  open();
+  await signedIn();
+  await type("To (principal)", ME);
+  await type("Amount to send", "0.5");
+  await click("Send");
+  await screen.findByRole("status");
+  expect(screen.getByTestId("balance").textContent).toBe("0.9999 TEST");
+});
+
+it("signs out here even when Internet Identity cannot be told", async () => {
+  mocks.session.signOut.mockRejectedValue({});
+  open();
+  await signedIn();
+  await click("Sign out");
+  expect((await screen.findByRole("alert")).textContent).toBe("The sign-out failed");
+  expect(screen.queryByTestId("principal")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
+it("asks to sign in again once the sign-in has ended", async () => {
+  open();
+  await signedIn();
+  mocks.session.isSignedIn.mockReturnValue(false);
+  mocks.ledger.mint.mockRejectedValue(new Error("The session has expired"));
+  await click("Mint");
+  expect((await screen.findByRole("alert")).textContent).toContain("sign in again");
+  expect(screen.queryByTestId("principal")).toBeNull();
+});
+
+it("follows a sign-out in another tab", async () => {
+  open();
+  await signedIn();
+  const [[listener]] = mocks.session.onSessionChange.mock.calls;
+  listener();
+  expect(screen.getByTestId("principal")).toBeTruthy();
+  mocks.session.isSignedIn.mockReturnValue(false);
+  listener();
+  await waitFor(() => expect(screen.queryByTestId("principal")).toBeNull());
 });
 
 it("shows a payment link to a signed-out visitor, who cannot send it yet", async () => {

@@ -9,13 +9,17 @@ export function resolveConfig({ ids = {}, built = "", location }) {
   const own = ids.token_backend || built;
   const asked = new URLSearchParams(location.search).get("backend") || "";
   const local = location.hostname.endsWith("localhost") || location.hostname === "127.0.0.1";
+  const agentOptions = local
+    ? { host: location.origin, shouldFetchRootKey: true }
+    : { host: "https://icp-api.io" };
   return {
     backend: asked || own,
     canSignIn: Boolean(own) && (!asked || asked === own),
-    agentOptions: local
-      ? { host: location.origin, shouldFetchRootKey: true }
-      : { host: "https://icp-api.io" },
+    /** A page of this site, still showing the ledger the link asked for. */
+    pageOf: (path) => (asked ? `${path}${path.includes("?") ? "&" : "?"}backend=${encodeURIComponent(asked)}` : path),
+    agentOptions,
     authOptions: {
+      agentOptions,
       ...(ids.derivation_origin ? { derivationOrigin: ids.derivation_origin } : {}),
       ...(local && ids.internet_identity
         ? {
@@ -23,7 +27,6 @@ export function resolveConfig({ ids = {}, built = "", location }) {
               authorizeUrl: new URL("/authorize", ids.internet_identity).href,
               canisterId: "rdmx6-jaaaa-aaaaa-aaadq-cai",
             },
-            agentOptions: { host: location.origin, shouldFetchRootKey: true },
           }
         : {}),
     },

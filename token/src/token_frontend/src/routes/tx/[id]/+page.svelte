@@ -1,6 +1,6 @@
 <script>
   import "../../../index.scss";
-  import { backend, tokenInfo } from "$lib/canisters";
+  import { backend, config, tokenInfo } from "$lib/canisters";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
 
@@ -74,7 +74,7 @@
 <main>
   <div class="detail-container">
     <div class="detail-header">
-      <a href="/txs" class="back-link">← Back to Transactions</a>
+      <a href={config.pageOf("/txs")} class="back-link">← Back to Transactions</a>
       <h1>📄 Transaction Details</h1>
     </div>
 

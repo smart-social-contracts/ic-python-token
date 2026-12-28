@@ -1,6 +1,6 @@
 <script>
   import "../index.scss";
-  import { backend, tokenInfo } from "$lib/canisters";
+  import { backend, config, tokenInfo } from "$lib/canisters";
   import Wallet from "$lib/Wallet.svelte";
   import { onMount, onDestroy } from "svelte";
   import { Chart, PieController, ArcElement, Tooltip, Legend } from "chart.js";
@@ -335,7 +335,7 @@
       <div class="card transactions-card">
         <div class="card-header">
           <h2>📋 Recent Transactions</h2>
-          <a href="/txs" class="view-all">View All →</a>
+          <a href={config.pageOf("/txs")} class="view-all">View All →</a>
         </div>
         {#if txLoading}
           <div class="loading">Loading...</div>
@@ -355,7 +355,7 @@
             </thead>
             <tbody>
               {#each recentTxs as tx}
-                <tr class="clickable" on:click={() => window.location.href = `/tx/${tx.id}`}>
+                <tr class="clickable" on:click={() => window.location.href = config.pageOf(`/tx/${tx.id}`)}>
                   <td class="tx-id">#{tx.id.toString()}</td>
                   <td><span class="tx-badge {tx.kind}">{tx.kind}</span></td>
                   <td class="address" title={tx.from_address}>{truncateAddress(tx.from_address)}</td>
