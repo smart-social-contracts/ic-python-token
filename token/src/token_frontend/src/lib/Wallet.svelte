@@ -89,6 +89,8 @@
     run("transfer", async () => {
       const recipient = parseAccount(to, subaccount);
       const units = amountOf(amount);
+      const spent = BigInt(fee) + (isMe(recipient) ? 0n : units);
+      balance = await ledger.get_my_balance();
       const result = await ledger
         .icrc1_transfer({
           to: recipient,
@@ -103,7 +105,7 @@
           throw new Error("No answer from the ledger. Reload and check your balance before you send it again");
         });
       if (result.Err) throw new Error(transferError(result.Err, tokens));
-      balance -= BigInt(fee) + (isMe(recipient) ? 0n : units);
+      balance = balance >= spent ? balance - spent : null;
       to = subaccount = amount = "";
       asked = {};
       window.history.replaceState(window.history.state, "", window.location.pathname);

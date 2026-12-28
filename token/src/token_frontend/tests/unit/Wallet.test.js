@@ -101,7 +101,7 @@ it("mints to somebody else without a sign-in, but never to nobody", async () => 
 
 it("pays the invoice a link names, once the person sends it", async () => {
   mocks.ledger.icrc1_transfer.mockResolvedValue({ Ok: 7n });
-  mocks.ledger.get_my_balance.mockResolvedValueOnce(100_000_000_000n).mockRejectedValue(new Error("Failed to fetch"));
+  mocks.ledger.get_my_balance.mockResolvedValue(100_000_000_000n);
   open({ search: `?to=${REALM}&subaccount=${INVOICE}&amount=50` });
   await signedIn();
   expect(mocks.ledger.icrc1_transfer).not.toHaveBeenCalled();
@@ -117,6 +117,29 @@ it("pays the invoice a link names, once the person sends it", async () => {
   expect(screen.getByLabelText("To (principal)").value).toBe("");
   expect(screen.getByTestId("balance").textContent).toBe("949.9999 TEST");
   expect(window.location.search).toBe("");
+});
+
+it("counts what arrived since the page opened, and sends nothing when the balance cannot be read", async () => {
+  mocks.ledger.icrc1_transfer.mockResolvedValue({ Ok: 8n });
+  mocks.ledger.get_my_balance.mockRejectedValueOnce(new Error("Failed to fetch"));
+  open({ search: `?to=${REALM}&amount=50` });
+  await signedIn();
+  expect(screen.getByTestId("balance").textContent).toBe("…");
+  mocks.ledger.get_my_balance.mockRejectedValueOnce(new Error("Failed to fetch"));
+  await click("Send");
+  await screen.findByRole("alert");
+  expect(mocks.ledger.icrc1_transfer).not.toHaveBeenCalled();
+  mocks.ledger.get_my_balance.mockResolvedValueOnce(100_000_000_000n);
+  await click("Send");
+  await screen.findByRole("status");
+  expect(screen.getByTestId("balance").textContent).toBe("949.9999 TEST");
+  mocks.ledger.get_my_balance.mockResolvedValueOnce(0n);
+  await type("To (principal)", REALM);
+  await type("Amount to send", "50");
+  await click("Send");
+  await waitFor(() => expect(mocks.ledger.icrc1_transfer).toHaveBeenCalledTimes(2));
+  expect((await screen.findByRole("status")).textContent).toContain("Sent 50 TEST");
+  expect(screen.getByTestId("balance").textContent).toBe("…");
 });
 
 it("keeps the form and says what is wrong when a transfer fails", async () => {
