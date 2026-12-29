@@ -107,10 +107,7 @@ jobs:
              artifacts/nft_frontend_dist.tar.gz \
              artifacts/BUILD_INFO.txt \
              release-files/
-          {
-            echo "# SHA-256 checksums for release assets"
-            (cd release-files && sha256sum -- *)
-          } > checksums.txt
+          ./scripts/release_checksums.sh release-files > checksums.txt
           mv checksums.txt release-files/
           cat release-files/checksums.txt
 
