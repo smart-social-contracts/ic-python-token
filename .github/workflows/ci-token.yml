@@ -91,6 +91,8 @@ jobs:
         run: |
           PYTHONHASHSEED=4 CANISTER_CANDID_PATH=src/token_backend/token_backend.did python -m basilisk token_backend src/token_backend/src/main.py
           sha256sum .basilisk/token_backend/token_backend.wasm
+      - name: Release checksums
+        run: pytest scripts
       - name: Upgrade tests
         run: pytest token/tests/upgrade -v -s
 
