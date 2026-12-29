@@ -1,6 +1,6 @@
 <script>
   import "../../../index.scss";
-  import { backend } from "$lib/canisters";
+  import { backend, config, tokenInfo } from "$lib/canisters";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
 
@@ -47,7 +47,7 @@
     error = null;
     try {
       const [info, tx] = await Promise.all([
-        backend.get_token_info(),
+        tokenInfo(),
         backend.get_transaction(BigInt(txId)),
       ]);
       decimals = Number(info.decimals);
@@ -74,7 +74,7 @@
 <main>
   <div class="detail-container">
     <div class="detail-header">
-      <a href="/txs" class="back-link">← Back to Transactions</a>
+      <a href={config.pageOf("/txs")} class="back-link">← Back to Transactions</a>
       <h1>📄 Transaction Details</h1>
     </div>
 

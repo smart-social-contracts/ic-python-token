@@ -1,6 +1,6 @@
 <script>
   import "../../index.scss";
-  import { backend } from "$lib/canisters";
+  import { backend, config, tokenInfo } from "$lib/canisters";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
   import { goto } from "$app/navigation";
@@ -46,7 +46,7 @@
     error = null;
     try {
       const [info, result] = await Promise.all([
-        backend.get_token_info(),
+        tokenInfo(),
         backend.get_transactions(BigInt(currentPage), BigInt(pageSize)),
       ]);
       decimals = Number(info.decimals);
@@ -63,7 +63,7 @@
   }
 
   function goToPage(p) {
-    goto(`/txs?page=${p}`);
+    goto(config.pageOf(`/txs?page=${p}`));
   }
 
   onMount(() => {
@@ -78,7 +78,7 @@
 <main>
   <div class="explorer-container">
     <div class="explorer-header">
-      <a href="/" class="back-link">← Dashboard</a>
+      <a href={config.pageOf("/")} class="back-link">← Dashboard</a>
       <h1>📋 Transaction Explorer</h1>
       <p class="subtitle">Browse all token transactions</p>
     </div>
@@ -107,7 +107,7 @@
           </thead>
           <tbody>
             {#each transactions as tx}
-              <tr on:click={() => goto(`/tx/${tx.id}`)} class="clickable">
+              <tr on:click={() => goto(config.pageOf(`/tx/${tx.id}`))} class="clickable">
                 <td class="tx-id">#{tx.id.toString()}</td>
                 <td><span class="badge {getKindBadgeClass(tx.kind)}">{tx.kind}</span></td>
                 <td class="address" title={tx.from_address}>{truncateAddress(tx.from_address)}</td>

@@ -52,3 +52,7 @@ htmlcov/
 test-logs/
 lint-logs/
 deploy-logs/
+
+# page tests: coverage and videos
+coverage/
+test-results/

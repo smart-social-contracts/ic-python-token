@@ -58,6 +58,7 @@ body {
 }
 
 main {
+  width: 100%;
   max-width: 1200px;
   margin: 0 auto;
 }
@@ -317,11 +318,7 @@ main {
   color: #dc2626;
 }
 
-/* Mint Card */
-.mint-card {
-  margin-top: 0;
-}
-
+/* Mint and transfer forms */
 .mint-form .form-row {
   display: flex;
   gap: 12px;
