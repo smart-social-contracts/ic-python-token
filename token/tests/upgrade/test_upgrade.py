@@ -279,9 +279,13 @@ class Ledger:
             f"{o.to_str()}:{(s or b'').hex()}": self.balance(o, s) for o, s in accounts
         }
         state["transactions"] = page
-        state["transaction details"] = [
-            self.query("get_transaction", nat(i)) for i in range(page["total_count"])
+        # By the block's own number: builds before 0.8.1 answered block n with block n - 1.
+        found = [
+            self.query("get_transaction", nat(i))[0]
+            for i in range(page["total_count"] + 1)
         ]
+        state["transaction details"] = {row[0]["id"]: row[0] for row in found if row}
+        assert len(state["transaction details"]) == page["total_count"]
         return state
 
 

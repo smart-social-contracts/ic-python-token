@@ -174,9 +174,23 @@ TOKEN_DECIMALS: nat8 = 8
 TOKEN_FEE: nat = 10_000
 
 
+NOT_AN_AMOUNT = "The amount must be a whole number, not negative and below 2^128"
+
+
+def is_amount(value) -> bool:
+    # basilisk hands over the type the caller wrote: a declared nat can arrive as an int or a float.
+    return type(value) is int and 0 <= value < 2**128
+
+
+def check_blob(name, value, limit) -> None:
+    if value is not None and (type(value) is not bytes or len(value) > limit):
+        ic.trap(f"The {name} must be a blob of at most {limit} bytes")
+
+
 class TokenHelper:
     @staticmethod
     def get_account_key(owner, subaccount=None):
+        check_blob("subaccount", subaccount, 32)
         sub = subaccount.hex() if subaccount else "default"
         return f"{owner}:{sub}"
 
@@ -400,6 +414,14 @@ def icrc1_supported_standards() -> Vec[MetadataEntry]:
 
 @update
 def icrc1_transfer(args: TransferArgs) -> TransferResult:
+    if not is_amount(args["amount"]):
+        return TransferResult(
+            Err=TransferError(
+                GenericError=GenericError(error_code=1, message=NOT_AN_AMOUNT)
+            )
+        )
+    check_blob("memo", args.get("memo"), 64)
+
     caller = ic.caller().to_str()
     logger.info(
         f"Transfer request: {caller} -> {args['to']['owner'].to_str()}, amount: {args['amount']}"
@@ -407,7 +429,7 @@ def icrc1_transfer(args: TransferArgs) -> TransferResult:
 
     fee = icrc1_fee()
     if args.get("fee") is not None and args["fee"] != fee:
-        logger.warning(f"Bad fee: {args['fee']} != {fee}")
+        logger.warning(f"Bad fee: not {fee}")
         return TransferResult(Err=TransferError(BadFee=BadFeeError(expected_fee=fee)))
 
     sender_balance = TokenHelper.get_balance(caller, args.get("from_subaccount"))
@@ -458,10 +480,6 @@ def icrc1_transfer(args: TransferArgs) -> TransferResult:
 @update
 def mint(args: MintArgs) -> MintResult:
     caller = ic.caller().to_str()
-    logger.info(
-        f"Mint request from {caller}: {args['amount']} to {args['to']['owner'].to_str()}"
-    )
-
     test_mode = TokenConfig["test"] and TokenConfig["test"].value == "true"
     if not OwnerHelper.is_owner(caller) and not test_mode:
         logger.warning(f"Unauthorized mint attempt by {caller}")
@@ -472,6 +490,14 @@ def mint(args: MintArgs) -> MintResult:
             block_index=None,
         )
 
+    if not is_amount(args["amount"]):
+        return MintResult(
+            success=False, new_balance=None, error=NOT_AN_AMOUNT, block_index=None
+        )
+
+    logger.info(
+        f"Mint request from {caller}: {args['amount']} to {args['to']['owner'].to_str()}"
+    )
     recipient = args["to"]["owner"].to_str()
     current_balance = TokenHelper.get_balance(recipient, args["to"].get("subaccount"))
     new_balance = current_balance + args["amount"]
@@ -821,7 +847,7 @@ def get_transactions(page: nat, page_size: nat) -> TransactionListResponse:
 @query
 def get_transaction(tx_id: nat) -> Opt[TransactionDetailResponse]:
     """Get details of a specific transaction by ID."""
-    tx = TransactionLog[tx_id]
+    tx = TransactionLog["id", tx_id]
     if tx is None:
         return None
 
