@@ -360,7 +360,7 @@ def _get_collection() -> NFTCollection:
 
 def _get_token(token_id: nat) -> Opt[NFTToken]:
     """Get token by ID."""
-    return NFTToken[int(token_id)]
+    return NFTToken["id", int(token_id)]
 
 
 def _is_owner(token: NFTToken, account: Account) -> bool:
@@ -1062,6 +1062,10 @@ def mint(arg: MintArg) -> MintResult:
     # Check supply cap
     if collection.supply_cap > 0 and collection.total_supply >= collection.supply_cap:
         return MintResult(Err=MintError(SupplyCapReached=null))
+    
+    if type(arg["token_id"]) is not int or arg["token_id"] < 0:
+        message = "The token_id must be a whole number, not negative"
+        return MintResult(Err=MintError(GenericError=GenericError(error_code=1, message=message)))
     
     # Check token ID doesn't exist
     existing = _get_token(arg["token_id"])
