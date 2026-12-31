@@ -181,6 +181,7 @@ class MockDatabase:
 
     @classmethod
     def init(cls, db_storage=None, audit_enabled=False):
+        cls.audit_enabled = audit_enabled
         cls._instance = cls()
 
     @classmethod
@@ -1033,6 +1034,17 @@ def test_indexer_multiple_transactions():
         return False
 
 
+def test_no_audit_log():
+    """The database keeps no copy of each write in memory: nothing reads one"""
+    import main  # noqa: F401
+
+    if MockDatabase.audit_enabled:
+        print_failure("no_audit_log failed")
+        return False
+    print_success("no_audit_log tests passed")
+    return True
+
+
 # ============================================================
 # TEST MODE TESTS
 # ============================================================
@@ -1179,6 +1191,7 @@ def run_tests():
         test_transaction_log_with_subaccounts,
         test_transaction_log_with_memo,
         test_indexer_multiple_transactions,
+        test_no_audit_log,
     ]
 
     for test in tests:
