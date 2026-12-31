@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 from basilisk import (
     Opt,
     Principal,
@@ -81,7 +83,7 @@ class TransferArgs(Record):
     amount: nat
     fee: Opt[nat]
     memo: Opt[blob]
-    created_at_time: Opt[nat]
+    created_at_time: Opt[nat64]
 
 
 class BadFeeError(Record):
@@ -109,8 +111,8 @@ class GenericError(Record):
     message: text
 
 
-# The standard ICRC-1 TransferError. The token only produces BadFee and
-# InsufficientFunds; the other cases are declared so clients decode the full type.
+# The standard ICRC-1 TransferError. The token never produces BadBurn or
+# TemporarilyUnavailable: they are declared so clients decode the full type.
 class TransferError(Variant, total=False):
     BadFee: "BadFeeError"
     BadBurn: "BadBurnError"
@@ -172,6 +174,10 @@ TOKEN_NAME = "Simple Token"
 TOKEN_SYMBOL = "SMPL"
 TOKEN_DECIMALS: nat8 = 8
 TOKEN_FEE: nat = 10_000
+
+# ICRC-1: a transfer that says when it was created is answered with Duplicate if it is repeated within the window.
+TX_WINDOW = 24 * 3600 * 10**9  # nanoseconds
+PERMITTED_DRIFT = 2 * 60 * 10**9
 
 MAX_HISTORY = 1000  # the most transactions get_account_transactions answers at once
 
@@ -339,6 +345,54 @@ class TransactionHelper:
         ]
 
 
+class RecentTransfers:
+    """The block of each dated transfer that can still be repeated, in stable memory: by the hash of
+    the transfer (recent@<hash>), and in the order they came (recent@<n>), to take the old ones out.
+    """
+
+    @staticmethod
+    def key(caller, args):
+        to = args["to"]
+        fields = [caller, args.get("from_subaccount"), to["owner"].to_str()]
+        fields += [to.get("subaccount"), args["amount"], args.get("fee")]
+        fields += [args.get("memo"), args["created_at_time"]]
+        return f"recent@{sha256(repr(fields).encode()).hexdigest()}"
+
+    @staticmethod
+    def refusal(key, created_at_time):
+        """The ICRC-1 error for a dated transfer that is too old, too new or done already, or None."""
+        now = ic.time()
+        if created_at_time < now - TX_WINDOW - PERMITTED_DRIFT:
+            return TransferError(TooOld=None)
+        if created_at_time > now + PERMITTED_DRIFT:
+            return TransferError(CreatedInFuture=CreatedInFutureError(ledger_time=now))
+        block_index = storage.get(key)
+        if block_index is not None:
+            return TransferError(
+                Duplicate=DuplicateError(duplicate_of=int(block_index))
+            )
+        return None
+
+    @staticmethod
+    def add(key, block_index):
+        """Remember a dated transfer, and take out up to two that a repeat of would be too old."""
+        now = ic.time()
+        first, end = (int(n) for n in (storage.get("recent") or "0 0").split())
+        for _ in range(2):
+            oldest = storage.get(f"recent@{first}")
+            if oldest is None:
+                break
+            time, old_key = oldest.split()
+            if int(time) >= now - TX_WINDOW - 2 * PERMITTED_DRIFT:
+                break
+            storage.remove(old_key)
+            storage.remove(f"recent@{first}")
+            first += 1
+        storage.insert(key, str(block_index))
+        storage.insert(f"recent@{end}", f"{now} {key}")
+        storage.insert("recent", f"{first} {end + 1}")
+
+
 @init
 def init_(args: InitArgs) -> void:
     logger.info("Initializing token canister")
@@ -446,6 +500,13 @@ def icrc1_transfer(args: TransferArgs) -> TransferResult:
         logger.warning(f"Bad fee: not {fee}")
         return TransferResult(Err=TransferError(BadFee=BadFeeError(expected_fee=fee)))
 
+    dated = args.get("created_at_time") is not None
+    if dated:
+        recent_key = RecentTransfers.key(caller, args)
+        refusal = RecentTransfers.refusal(recent_key, args["created_at_time"])
+        if refusal is not None:
+            return TransferResult(Err=refusal)
+
     sender_balance = TokenHelper.get_balance(caller, args.get("from_subaccount"))
     total_deduction = args["amount"] + fee
 
@@ -483,6 +544,8 @@ def icrc1_transfer(args: TransferArgs) -> TransferResult:
         fee=fee,
         memo=args.get("memo"),
     )
+    if dated:
+        RecentTransfers.add(recent_key, block_index)
 
     logger.info(
         f"Transfer successful: {args['amount']} tokens transferred, block_index={block_index}"

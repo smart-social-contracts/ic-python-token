@@ -97,7 +97,7 @@ TRANSFER_ARGS = Types.Record(
         "amount": Types.Nat,
         "fee": Types.Opt(Types.Nat),
         "memo": Types.Opt(Types.Vec(Types.Nat8)),
-        "created_at_time": Types.Opt(Types.Nat),
+        "created_at_time": Types.Opt(Types.Nat64),
     }
 )
 MINT_ARGS = Types.Record({"to": ACCOUNT, "amount": Types.Nat})
@@ -122,7 +122,8 @@ FIELDS = {
         " timestamp from_owner from_subaccount to_owner to_subaccount amount fee memo"
         " transactions total_count page page_size has_more from_address to_address"
         " holders total_supply holder_count address transaction oldest_tx_id transfer"
-        " mint burn approve to from spender created_at_time"
+        " mint burn approve to from spender created_at_time Duplicate duplicate_of"
+        " TooOld CreatedInFuture ledger_time"
     ).split()
 }
 
@@ -306,6 +307,33 @@ class Ledger:
         state["transaction details"] = {row[0]["id"]: row[0] for row in found if row}
         assert len(state["transaction details"]) == page["total_count"]
         return state
+
+
+def test_a_repeated_transfer_is_recognised_across_an_upgrade(pic, wasm_under_test):
+    ledger = Ledger(pic, wasm_under_test)
+    now = pic.get_time()["nanos_since_epoch"]
+    args = {
+        "from_subaccount": [],
+        "to": _account(ALICE),
+        "amount": 700,
+        "fee": [],
+        "memo": [list(b"T1")],
+        "created_at_time": [now],
+    }
+
+    def send(created_at_time):
+        value = {**args, "created_at_time": [created_at_time]}
+        call = {"type": TRANSFER_ARGS, "value": value}
+        return ledger.update(CREATOR, "icrc1_transfer", call)[0]
+
+    assert send(now) == {"Ok": 0}
+    assert send(now + 1) == {"Ok": 1}
+    assert ledger.upgrade(wasm_under_test)
+    assert send(now) == {"Err": {"Duplicate": {"duplicate_of": 0}}}
+    assert ledger.balance(ALICE) == 1_400
+    assert send(now + 10 * 60 * 10**9)["Err"]["CreatedInFuture"]["ledger_time"] >= now
+    pic.advance_time(25 * 3600 * 10**9)
+    assert send(now) == {"Err": {"TooOld": None}}
 
 
 def _differences(before, after, path=""):

@@ -110,7 +110,7 @@ export const idlFactory = ({ IDL }) => {
     'fee' : IDL.Opt(IDL.Nat),
     'memo' : IDL.Opt(IDL.Vec(IDL.Nat8)),
     'from_subaccount' : IDL.Opt(IDL.Vec(IDL.Nat8)),
-    'created_at_time' : IDL.Opt(IDL.Nat),
+    'created_at_time' : IDL.Opt(IDL.Nat64),
     'amount' : IDL.Nat,
   });
   const GenericError = IDL.Record({

@@ -41,6 +41,9 @@ class MockStableBTreeMap(metaclass=SubscriptableMeta):
     def insert(self, key, value):
         self.data[key] = value
 
+    def remove(self, key):
+        return self.data.pop(key)
+
     def items(self):
         return self.data.items()
 
@@ -631,6 +634,74 @@ def test_blobs_are_checked():
         return False
     finally:
         mock_ic.trap.side_effect = None
+
+
+def test_repeated_transfers():
+    """A dated transfer is done once: ICRC-1's window, drift and errors, in a store that stays small"""
+    now = mock_ic.time.return_value
+    try:
+        from main import PERMITTED_DRIFT, TX_WINDOW, TokenHelper, icrc1_transfer
+
+        data = MockStableBTreeMap.data
+        data.clear()
+        TokenHelper.set_balance("aaaaa-aa", 10_000_000)
+        dated = {**make_transfer_args(100), "created_at_time": now}
+        other = MagicMock(to_str=lambda: "other-principal")
+        block = icrc1_transfer(dated)["Ok"]
+        repeated = {"Err": {"Duplicate": {"duplicate_of": block}}}
+        balance = TokenHelper.get_balance("aaaaa-aa")
+        assert icrc1_transfer(dict(dated)) == repeated
+        assert TokenHelper.get_balance("aaaaa-aa") == balance
+
+        for change in (
+            {"amount": 101},
+            {"fee": 10_000},
+            {"memo": b"T2"},
+            {"to": {"owner": other, "subaccount": None}},
+            {"to": {**dated["to"], "subaccount": bytes(32)}},
+            {"created_at_time": now - 1},
+            {"created_at_time": None},
+            {"created_at_time": None},
+        ):
+            assert "Ok" in icrc1_transfer({**dated, **change}), change
+        TokenHelper.set_balance("aaaaa-aa", 10_000_000, b"\x01")
+        assert "Ok" in icrc1_transfer({**dated, "from_subaccount": b"\x01"})
+        with patch.object(mock_ic.caller.return_value, "to_str", lambda: "ann"):
+            TokenHelper.set_balance("ann", 20_000)
+            assert "Ok" in icrc1_transfer(dated)
+        TokenHelper.set_balance("aaaaa-aa", 0)
+        assert icrc1_transfer(dated) == repeated  # and not InsufficientFunds
+        TokenHelper.set_balance("aaaaa-aa", 10_000_000)
+
+        early = {**dated, "created_at_time": now + PERMITTED_DRIFT}
+        block = icrc1_transfer(early)["Ok"]
+        future = {**dated, "created_at_time": now + PERMITTED_DRIFT + 1}
+        refusal = icrc1_transfer(future)["Err"]
+        assert refusal == {"CreatedInFuture": {"ledger_time": now}}, refusal
+
+        def recent():
+            return [key for key in data if key.startswith("recent@")]
+
+        assert len(recent()) == 2 * 10, recent()
+        mock_ic.time.return_value = now + TX_WINDOW + 2 * PERMITTED_DRIFT
+        assert "TooOld" in icrc1_transfer(dated)["Err"]
+        late = {**dated, "created_at_time": now + TX_WINDOW}
+        for i in range(9):
+            assert "Ok" in icrc1_transfer({**late, "memo": bytes([i])})
+        assert icrc1_transfer(early)["Err"] == {"Duplicate": {"duplicate_of": block}}
+        mock_ic.time.return_value += 1
+        assert "TooOld" in icrc1_transfer(early)["Err"]
+        for i in range(9):
+            assert "Ok" in icrc1_transfer({**late, "memo": bytes([i, i])})
+        assert len(recent()) == 2 * 18, recent()
+
+        print_success("repeated_transfers tests passed")
+        return True
+    except Exception as e:
+        print_failure("repeated_transfers tests failed", repr(e))
+        return False
+    finally:
+        mock_ic.time.return_value = now
 
 
 def test_transaction_helper_block_index():
@@ -1266,6 +1337,7 @@ def run_tests():
         test_amounts_are_whole_and_not_negative,
         test_blobs_are_checked,
         test_transfer_to_self_only_charges_fee,
+        test_repeated_transfers,
         # Test mode tests
         test_test_mode_config,
         test_mint_allowed_in_test_mode,

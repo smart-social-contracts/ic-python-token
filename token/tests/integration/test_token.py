@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts"))
 from candid_text import parse_reply  # noqa: E402
@@ -204,6 +205,26 @@ def run_tests():
         f'(record {{ owner = principal "{alice}"; subaccount = null }})',
     )
     assert_equals(transfer_amount, result, "alice has correct balance after transfer")
+
+    # ==========================================
+    # Repeated Transfer Tests
+    # ==========================================
+    print()
+    print("--- Repeated Transfer Tests ---")
+
+    now = time.time_ns()
+    day = 24 * 3600 * 10**9
+    for created, outcome in (
+        (now, "Ok"),
+        (now, "Duplicate"),
+        (now - 2 * day, "TooOld"),
+        (now + day, "CreatedInFuture"),
+    ):
+        result = icp_call(
+            "icrc1_transfer",
+            f'(record {{ to = record {{ owner = principal "{deployer}"; subaccount = null }}; amount = 0 : nat; fee = null; memo = null; from_subaccount = null; created_at_time = opt ({created} : nat64) }})',
+        )
+        assert_contains(result, outcome, f"a dated transfer is answered {outcome}")
 
     # ==========================================
     # Subaccount Tests

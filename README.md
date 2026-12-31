@@ -146,6 +146,9 @@ icp canister call token_backend icrc1_balance_of '(record {
 `icrc1_transfer` returns the standard ICRC-1 `variant { Ok : nat; Err : TransferError }`:
 `Ok` holds the block index of the transfer, and `Err` is `BadFee` (a `fee` other than
 `icrc1_fee` was given) or `InsufficientFunds` (the sender cannot cover amount plus fee).
+A transfer with `created_at_time` is done once: a repeat is answered `Duplicate` with the
+first one's block. A time over 24 hours ago is `TooOld`, one ahead of the ledger's clock
+`CreatedInFuture`.
 
 > **Breaking change in 0.6.0:** before this version `icrc1_transfer` returned
 > `record { success; block_index; error }`. Callers must read `Ok` / `Err` instead.
