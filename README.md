@@ -110,7 +110,7 @@ icp canister call token_backend icrc1_transfer '(record {
     owner = principal "aaaaa-aa";
     subaccount = null
   };
-  amount = 100000000000;
+  amount = 100000000000 : nat;
   fee = null;
   memo = null;
   from_subaccount = null;
@@ -127,7 +127,7 @@ icp canister call token_backend icrc1_transfer '(record {
     owner = principal "rrkah-fqaaa-aaaaa-aaaaq-cai";
     subaccount = null
   };
-  amount = 1000000000;
+  amount = 1000000000 : nat;
   fee = null;
   memo = null;
   from_subaccount = null;
@@ -146,6 +146,9 @@ icp canister call token_backend icrc1_balance_of '(record {
 `icrc1_transfer` returns the standard ICRC-1 `variant { Ok : nat; Err : TransferError }`:
 `Ok` holds the block index of the transfer, and `Err` is `BadFee` (a `fee` other than
 `icrc1_fee` was given) or `InsufficientFunds` (the sender cannot cover amount plus fee).
+A transfer with `created_at_time` is done once: a repeat is answered `Duplicate` with the
+first one's block. A time over 24 hours ago is `TooOld`, one ahead of the ledger's clock
+`CreatedInFuture`.
 
 > **Breaking change in 0.6.0:** before this version `icrc1_transfer` returned
 > `record { success; block_index; error }`. Callers must read `Ok` / `Err` instead.
@@ -169,7 +172,7 @@ icp canister call token_backend mint '(record {
     owner = principal "aaaaa-aa";
     subaccount = null
   };
-  amount = 100000000000
+  amount = 100000000000 : nat
 })'
 ```
 
@@ -182,7 +185,7 @@ icp canister call token_backend mint '(record {
     owner = principal "'$(icp identity principal)'";
     subaccount = null
   };
-  amount = 50000000000
+  amount = 50000000000 : nat
 })'
 
 # Verify the new total supply
@@ -267,19 +270,19 @@ icp deploy
 ```bash
 # Mint an NFT (test mode)
 icp canister call nft_backend mint '(record {
-    token_id = 1;
+    token_id = 1 : nat;
     owner = record { owner = principal "'$(icp identity principal)'"; subaccount = null };
     metadata = opt vec { record { "name"; variant { Text = "My NFT" } } }
 })'
 
 # Check owner
-icp canister call nft_backend icrc7_owner_of '(1)'
+icp canister call nft_backend icrc7_owner_of '(1 : nat)'
 
 # Transfer NFT
 icp canister call nft_backend icrc7_transfer '(vec { record {
     from_subaccount = null;
     to = record { owner = principal "xxxxx-xxxxx"; subaccount = null };
-    token_id = 1;
+    token_id = 1 : nat;
     memo = null;
     created_at_time = null
 }})'

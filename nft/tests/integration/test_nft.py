@@ -7,6 +7,7 @@ Calls the deployed canister with icp and reads its Candid replies.
 import os
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts"))
 from candid_text import parse_reply  # noqa: E402
@@ -69,7 +70,9 @@ class CallFailed:
     __hash__ = None
 
 
-def icp_call(method: str, args: str = "()", identity: str = None):
+def icp_call(
+    method: str, args: str = "()", identity: str = None, candid: str = CANDID
+):
     """Call a canister method with icp and return the reply as Python values."""
     cmd = [
         "icp",
@@ -79,7 +82,7 @@ def icp_call(method: str, args: str = "()", identity: str = None):
         method,
         args,
         "--candid",
-        CANDID,
+        candid,
         "--identity",
         identity or DEPLOYER,
     ]
@@ -468,6 +471,33 @@ def run_tests():
         f'(record {{ owner = principal "{bob}"; subaccount = null }})',
     )
     assert_equals(0, result, "bob has 0 NFTs after transfers")
+
+    # ==========================================
+    # Token ID Tests
+    # ==========================================
+    print()
+    print("--- Token ID Tests ---")
+
+    to_bob = f'owner = record {{ owner = principal "{bob}"; subaccount = null }}; metadata = null'
+    result = icp_call("mint", f"(record {{ token_id = 40 : nat; {to_bob} }})")
+    assert_contains(result, "Ok", "mint NFT #40 as the fourth token succeeds")
+    assert_contains(
+        icp_call("icrc7_owner_of", "(40 : nat)"), bob, "NFT #40 is owned by bob"
+    )
+    result = icp_call("icrc7_owner_of", "(4 : nat)")
+    assert_true(result is None or result == [], "NFT #4 is not NFT #40, the fourth")
+    result = icp_call("mint", f"(record {{ token_id = 4 : nat; {to_bob} }})")
+    assert_contains(result, "Ok", "mint NFT #4 succeeds")
+
+    with tempfile.NamedTemporaryFile("w", suffix=".did") as other:
+        interface = open(CANDID).read()
+        other.write(interface.replace("token_id : nat; owner", "token_id : int; owner"))
+        other.flush()
+        result = icp_call(
+            "mint", f"(record {{ token_id = -5 : int; {to_bob} }})", candid=other.name
+        )
+    assert_contains(result, "not negative", "mint refuses a negative token ID")
+    assert_equals(5, icp_call("icrc7_total_supply"), "icrc7_total_supply is 5")
 
     # ==========================================
     # Summary

@@ -15,6 +15,9 @@ on:
       - '.github/workflows/ci-nft.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions), as in realms-gos CI.
   ICP_CLI_VERSION: "1.11.0"

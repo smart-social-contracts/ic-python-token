@@ -8,7 +8,7 @@ import os
 import sys
 import time
 from types import ModuleType
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 # Create subscriptable mock types
@@ -30,14 +30,19 @@ class MockTuple(metaclass=SubscriptableMeta):
 
 
 class MockStableBTreeMap(metaclass=SubscriptableMeta):
+    data = {}
+
     def __init__(self, memory_id=0, max_key_size=100, max_value_size=100):
-        self.data = {}
+        pass
 
     def get(self, key):
         return self.data.get(key)
 
     def insert(self, key, value):
         self.data[key] = value
+
+    def remove(self, key):
+        return self.data.pop(key)
 
     def items(self):
         return self.data.items()
@@ -127,6 +132,8 @@ class MockEntityMeta(type):
         return cls
 
     def __getitem__(cls, key):
+        if isinstance(key, tuple):  # Entity["field", value]
+            key = int(key[1])
         return cls._instances.get(key)
 
 
@@ -181,6 +188,7 @@ class MockDatabase:
 
     @classmethod
     def init(cls, db_storage=None, audit_enabled=False):
+        cls.audit_enabled = audit_enabled
         cls._instance = cls()
 
     @classmethod
@@ -189,6 +197,11 @@ class MockDatabase:
 
     def register_entity_type(self, entity_class):
         pass
+
+    def load(self, type_name, entity_id):
+        if type_name == "TransactionLog_id_alias":
+            return entity_id
+        return vars(sys.modules["main"].TransactionLog._instances[int(entity_id)])
 
 
 mock_db = ModuleType("ic_python_db")
@@ -623,6 +636,74 @@ def test_blobs_are_checked():
         mock_ic.trap.side_effect = None
 
 
+def test_repeated_transfers():
+    """A dated transfer is done once: ICRC-1's window, drift and errors, in a store that stays small"""
+    now = mock_ic.time.return_value
+    try:
+        from main import PERMITTED_DRIFT, TX_WINDOW, TokenHelper, icrc1_transfer
+
+        data = MockStableBTreeMap.data
+        data.clear()
+        TokenHelper.set_balance("aaaaa-aa", 10_000_000)
+        dated = {**make_transfer_args(100), "created_at_time": now}
+        other = MagicMock(to_str=lambda: "other-principal")
+        block = icrc1_transfer(dated)["Ok"]
+        repeated = {"Err": {"Duplicate": {"duplicate_of": block}}}
+        balance = TokenHelper.get_balance("aaaaa-aa")
+        assert icrc1_transfer(dict(dated)) == repeated
+        assert TokenHelper.get_balance("aaaaa-aa") == balance
+
+        for change in (
+            {"amount": 101},
+            {"fee": 10_000},
+            {"memo": b"T2"},
+            {"to": {"owner": other, "subaccount": None}},
+            {"to": {**dated["to"], "subaccount": bytes(32)}},
+            {"created_at_time": now - 1},
+            {"created_at_time": None},
+            {"created_at_time": None},
+        ):
+            assert "Ok" in icrc1_transfer({**dated, **change}), change
+        TokenHelper.set_balance("aaaaa-aa", 10_000_000, b"\x01")
+        assert "Ok" in icrc1_transfer({**dated, "from_subaccount": b"\x01"})
+        with patch.object(mock_ic.caller.return_value, "to_str", lambda: "ann"):
+            TokenHelper.set_balance("ann", 20_000)
+            assert "Ok" in icrc1_transfer(dated)
+        TokenHelper.set_balance("aaaaa-aa", 0)
+        assert icrc1_transfer(dated) == repeated  # and not InsufficientFunds
+        TokenHelper.set_balance("aaaaa-aa", 10_000_000)
+
+        early = {**dated, "created_at_time": now + PERMITTED_DRIFT}
+        block = icrc1_transfer(early)["Ok"]
+        future = {**dated, "created_at_time": now + PERMITTED_DRIFT + 1}
+        refusal = icrc1_transfer(future)["Err"]
+        assert refusal == {"CreatedInFuture": {"ledger_time": now}}, refusal
+
+        def recent():
+            return [key for key in data if key.startswith("recent@")]
+
+        assert len(recent()) == 2 * 10, recent()
+        mock_ic.time.return_value = now + TX_WINDOW + 2 * PERMITTED_DRIFT
+        assert "TooOld" in icrc1_transfer(dated)["Err"]
+        late = {**dated, "created_at_time": now + TX_WINDOW}
+        for i in range(9):
+            assert "Ok" in icrc1_transfer({**late, "memo": bytes([i])})
+        assert icrc1_transfer(early)["Err"] == {"Duplicate": {"duplicate_of": block}}
+        mock_ic.time.return_value += 1
+        assert "TooOld" in icrc1_transfer(early)["Err"]
+        for i in range(9):
+            assert "Ok" in icrc1_transfer({**late, "memo": bytes([i, i])})
+        assert len(recent()) == 2 * 18, recent()
+
+        print_success("repeated_transfers tests passed")
+        return True
+    except Exception as e:
+        print_failure("repeated_transfers tests failed", repr(e))
+        return False
+    finally:
+        mock_ic.time.return_value = now
+
+
 def test_transaction_helper_block_index():
     """Test TransactionHelper block index management"""
     try:
@@ -666,6 +747,7 @@ def test_transaction_helper_log_transaction():
 
         # Clear existing transaction logs
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
 
         # Reset block index
         TokenConfig._instances.pop("next_block_index", None)
@@ -735,6 +817,7 @@ def test_transaction_helper_get_transactions_for_account():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Log several transactions involving different accounts
@@ -837,6 +920,7 @@ def test_transaction_log_with_subaccounts():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Create subaccount bytes (32 bytes)
@@ -897,6 +981,7 @@ def test_transaction_log_with_memo():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Create memo
@@ -949,6 +1034,7 @@ def test_indexer_multiple_transactions():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Simulate a realistic scenario:
@@ -1031,6 +1117,89 @@ def test_indexer_multiple_transactions():
     except Exception as e:
         print_failure("indexer_multiple_transactions tests failed", str(e))
         return False
+
+
+def test_history_answers_as_a_full_read_of_the_log():
+    """Every page and account answers what a filter over the whole log gives, without reading it"""
+    try:
+        from main import (
+            TokenConfig,
+            TransactionHelper,
+            TransactionLog,
+            get_transactions,
+            post_upgrade_,
+        )
+
+        TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
+        TokenConfig._instances.pop("next_block_index", None)
+        accounts = [("ann", None), ("ann", bytes(32)), ("ben", None), ("cy", b"\x01")]
+        for i in range(60):
+            sender, to = accounts[i % 4], accounts[i * i % 7 % 4]
+            kind, sender = ("mint", ("", None)) if i % 9 == 0 else ("transfer", sender)
+            TransactionHelper.log_transaction(kind, *sender, *to, amount=i, fee=1)
+        log = sorted(TransactionLog.instances(), key=lambda tx: tx.id, reverse=True)
+
+        def check():
+            for owner, sub in accounts:
+                account = (owner, sub.hex() if sub else "")
+                own = [
+                    tx
+                    for tx in log
+                    if account
+                    in (
+                        (tx.from_owner, tx.from_subaccount),
+                        (tx.to_owner, tx.to_subaccount),
+                    )
+                ]
+                for start in (None, 0, 1, 17, 18, 59, 60, 10**30):
+                    before = [tx for tx in own if start is None or tx.id < start]
+                    for limit in (0, 1, 7, 1000, 10**30):
+                        found = TransactionHelper.get_transactions_for_account(
+                            owner, sub, start, limit
+                        )
+                        assert found == before[:limit], (account, start, limit)
+            for size in (1, 7, 60, 100):
+                for page in (0, 1, 8, 59, 60, 10**30):
+                    answer = get_transactions(page, size)
+                    start, end = page * size, (page + 1) * size
+                    expected = [tx.id for tx in log[start:end]]
+                    assert [t["id"] for t in answer["transactions"]] == expected
+                    assert answer["total_count"] == 60
+                    assert answer["has_more"] is (end < 60)
+
+        instances, TransactionLog.instances = TransactionLog.instances, None
+        try:
+            check()
+            MockStableBTreeMap.data.clear()  # a ledger from a build without the lists
+            TokenConfig(key="owner", value="aaaaa-aa")
+            post_upgrade_()
+            check()
+        finally:
+            TransactionLog.instances = instances
+
+        with patch("main.MAX_HISTORY", 5):
+            newest = TransactionHelper.get_transactions_for_account(
+                "ann", None, None, 9
+            )
+        assert len(newest) == 5
+
+        print_success("history_answers_as_a_full_read_of_the_log tests passed")
+        return True
+    except Exception as e:
+        print_failure("history_answers_as_a_full_read_of_the_log failed", repr(e))
+        return False
+
+
+def test_no_audit_log():
+    """The database keeps no copy of each write in memory: nothing reads one"""
+    import main  # noqa: F401
+
+    if MockDatabase.audit_enabled:
+        print_failure("no_audit_log failed")
+        return False
+    print_success("no_audit_log tests passed")
+    return True
 
 
 # ============================================================
@@ -1168,6 +1337,7 @@ def run_tests():
         test_amounts_are_whole_and_not_negative,
         test_blobs_are_checked,
         test_transfer_to_self_only_charges_fee,
+        test_repeated_transfers,
         # Test mode tests
         test_test_mode_config,
         test_mint_allowed_in_test_mode,
@@ -1179,6 +1349,8 @@ def run_tests():
         test_transaction_log_with_subaccounts,
         test_transaction_log_with_memo,
         test_indexer_multiple_transactions,
+        test_history_answers_as_a_full_read_of_the_log,
+        test_no_audit_log,
     ]
 
     for test in tests:

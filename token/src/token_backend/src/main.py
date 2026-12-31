@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 from basilisk import (
     Opt,
     Principal,
@@ -26,7 +28,7 @@ from ic_python_logging import get_logger
 storage = StableBTreeMap[str, str](
     memory_id=1, max_key_size=200, max_value_size=100_000
 )
-Database.init(db_storage=storage, audit_enabled=True)
+Database.init(db_storage=storage)
 
 logger = get_logger("token")
 
@@ -81,7 +83,7 @@ class TransferArgs(Record):
     amount: nat
     fee: Opt[nat]
     memo: Opt[blob]
-    created_at_time: Opt[nat]
+    created_at_time: Opt[nat64]
 
 
 class BadFeeError(Record):
@@ -109,8 +111,8 @@ class GenericError(Record):
     message: text
 
 
-# The standard ICRC-1 TransferError. The token only produces BadFee and
-# InsufficientFunds; the other cases are declared so clients decode the full type.
+# The standard ICRC-1 TransferError. The token never produces BadBurn or
+# TemporarilyUnavailable: they are declared so clients decode the full type.
 class TransferError(Variant, total=False):
     BadFee: "BadFeeError"
     BadBurn: "BadBurnError"
@@ -173,6 +175,11 @@ TOKEN_SYMBOL = "SMPL"
 TOKEN_DECIMALS: nat8 = 8
 TOKEN_FEE: nat = 10_000
 
+# ICRC-1: a transfer that says when it was created is answered with Duplicate if it is repeated within the window.
+TX_WINDOW = 24 * 3600 * 10**9  # nanoseconds
+PERMITTED_DRIFT = 2 * 60 * 10**9
+
+MAX_HISTORY = 1000  # the most transactions get_account_transactions answers at once
 
 NOT_AN_AMOUNT = "The amount must be a whole number, not negative and below 2^128"
 
@@ -294,36 +301,96 @@ class TransactionHelper:
             memo=memo.hex() if memo else "",
         )
 
+        TransactionHelper.index_blocks()
+
         logger.info(f"Logged {kind} transaction #{block_index}: {amount} tokens")
         return block_index
+
+    @staticmethod
+    def index_blocks():
+        """Add each block that is not in it yet to its accounts' lists of blocks, in stable memory."""
+        # Rows, not entities: ic-python-db keeps each entity it loads in memory.
+        db = Database.get_instance()
+        done = int(storage.get("history_blocks") or 0)
+        for block_index in range(done, TransactionHelper.get_next_block_index()):
+            row_id = db.load("TransactionLog_id_alias", str(block_index))
+            row = db.load("TransactionLog", row_id)
+            accounts = {
+                f"{row['from_owner']}:{row['from_subaccount']}",
+                f"{row['to_owner']}:{row['to_subaccount']}",
+            }
+            for account in sorted(accounts - {":"}):
+                count = int(storage.get(f"history@{account}") or 0)
+                storage.insert(f"history@{account}#{count}", str(block_index))
+                storage.insert(f"history@{account}", str(count + 1))
+            storage.insert("history_blocks", str(block_index + 1))
 
     @staticmethod
     def get_transactions_for_account(
         owner: str, subaccount: bytes = None, start: int = None, max_results: int = 20
     ):
-        """Get transactions involving a specific account."""
-        sub_hex = subaccount.hex() if subaccount else ""
-        transactions = []
+        """The newest transactions of an account, before block start if given: at most MAX_HISTORY."""
+        account = f"history@{owner}:{subaccount.hex() if subaccount else ''}"
+        first, end = 0, int(storage.get(account) or 0)
+        while start is not None and first < end:
+            middle = (first + end) // 2
+            if int(storage.get(f"{account}#{middle}")) < start:
+                first = middle + 1
+            else:
+                end = middle
+        first = max(end - min(max_results, MAX_HISTORY), 0)
+        return [
+            TransactionLog["id", storage.get(f"{account}#{n}")]
+            for n in reversed(range(first, end))
+        ]
 
-        # Get all transactions and filter by account
-        all_txs = list(TransactionLog.instances())
 
-        # Filter transactions where account is sender or receiver
-        for tx in all_txs:
-            is_sender = tx.from_owner == owner and tx.from_subaccount == sub_hex
-            is_receiver = tx.to_owner == owner and tx.to_subaccount == sub_hex
+class RecentTransfers:
+    """The block of each dated transfer that can still be repeated, in stable memory: by the hash of
+    the transfer (recent@<hash>), and in the order they came (recent@<n>), to take the old ones out.
+    """
 
-            if is_sender or is_receiver:
-                # If start is specified, only include transactions with id < start
-                if start is not None and tx.id >= start:
-                    continue
-                transactions.append(tx)
+    @staticmethod
+    def key(caller, args):
+        to = args["to"]
+        fields = [caller, args.get("from_subaccount"), to["owner"].to_str()]
+        fields += [to.get("subaccount"), args["amount"], args.get("fee")]
+        fields += [args.get("memo"), args["created_at_time"]]
+        return f"recent@{sha256(repr(fields).encode()).hexdigest()}"
 
-        # Sort by id descending (newest first)
-        transactions.sort(key=lambda x: x.id, reverse=True)
+    @staticmethod
+    def refusal(key, created_at_time):
+        """The ICRC-1 error for a dated transfer that is too old, too new or done already, or None."""
+        now = ic.time()
+        if created_at_time < now - TX_WINDOW - PERMITTED_DRIFT:
+            return TransferError(TooOld=None)
+        if created_at_time > now + PERMITTED_DRIFT:
+            return TransferError(CreatedInFuture=CreatedInFutureError(ledger_time=now))
+        block_index = storage.get(key)
+        if block_index is not None:
+            return TransferError(
+                Duplicate=DuplicateError(duplicate_of=int(block_index))
+            )
+        return None
 
-        # Apply max_results limit
-        return transactions[:max_results]
+    @staticmethod
+    def add(key, block_index):
+        """Remember a dated transfer, and take out up to two that a repeat of would be too old."""
+        now = ic.time()
+        first, end = (int(n) for n in (storage.get("recent") or "0 0").split())
+        for _ in range(2):
+            oldest = storage.get(f"recent@{first}")
+            if oldest is None:
+                break
+            time, old_key = oldest.split()
+            if int(time) >= now - TX_WINDOW - 2 * PERMITTED_DRIFT:
+                break
+            storage.remove(old_key)
+            storage.remove(f"recent@{first}")
+            first += 1
+        storage.insert(key, str(block_index))
+        storage.insert(f"recent@{end}", f"{now} {key}")
+        storage.insert("recent", f"{first} {end + 1}")
 
 
 @init
@@ -353,6 +420,7 @@ def post_upgrade_() -> void:
     # and its memory, rather than leave an empty ledger.
     if OwnerHelper.get_owner() is None:
         ic.trap("Refusing the upgrade: no ledger in stable memory to keep")
+    TransactionHelper.index_blocks()
 
 
 @query
@@ -432,6 +500,13 @@ def icrc1_transfer(args: TransferArgs) -> TransferResult:
         logger.warning(f"Bad fee: not {fee}")
         return TransferResult(Err=TransferError(BadFee=BadFeeError(expected_fee=fee)))
 
+    dated = args.get("created_at_time") is not None
+    if dated:
+        recent_key = RecentTransfers.key(caller, args)
+        refusal = RecentTransfers.refusal(recent_key, args["created_at_time"])
+        if refusal is not None:
+            return TransferResult(Err=refusal)
+
     sender_balance = TokenHelper.get_balance(caller, args.get("from_subaccount"))
     total_deduction = args["amount"] + fee
 
@@ -469,6 +544,8 @@ def icrc1_transfer(args: TransferArgs) -> TransferResult:
         fee=fee,
         memo=args.get("memo"),
     )
+    if dated:
+        RecentTransfers.add(recent_key, block_index)
 
     logger.info(
         f"Transfer successful: {args['amount']} tokens transferred, block_index={block_index}"
@@ -804,17 +881,12 @@ def get_transactions(page: nat, page_size: nat) -> TransactionListResponse:
     if page_size > 100:
         page_size = 100
 
-    all_txs = list(TransactionLog.instances())
-    all_txs.sort(key=lambda x: x.id, reverse=True)
-
-    total_count = len(all_txs)
-    start_idx = page * page_size
-    end_idx = start_idx + page_size
-
-    page_txs = all_txs[start_idx:end_idx]
+    total_count = TransactionHelper.get_next_block_index()
+    end = max(total_count - page * page_size, 0)
 
     transactions = []
-    for tx in page_txs:
+    for block_index in reversed(range(max(end - page_size, 0), end)):
+        tx = TransactionLog["id", block_index]
         from_addr = tx.from_owner
         if tx.from_subaccount:
             from_addr = f"{from_addr}:{tx.from_subaccount[:8]}"
@@ -840,7 +912,7 @@ def get_transactions(page: nat, page_size: nat) -> TransactionListResponse:
         total_count=total_count,
         page=page,
         page_size=page_size,
-        has_more=end_idx < total_count,
+        has_more=end > page_size,
     )
 
 
