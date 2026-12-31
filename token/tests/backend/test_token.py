@@ -8,7 +8,7 @@ import os
 import sys
 import time
 from types import ModuleType
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 # Create subscriptable mock types
@@ -30,8 +30,10 @@ class MockTuple(metaclass=SubscriptableMeta):
 
 
 class MockStableBTreeMap(metaclass=SubscriptableMeta):
+    data = {}
+
     def __init__(self, memory_id=0, max_key_size=100, max_value_size=100):
-        self.data = {}
+        pass
 
     def get(self, key):
         return self.data.get(key)
@@ -127,6 +129,8 @@ class MockEntityMeta(type):
         return cls
 
     def __getitem__(cls, key):
+        if isinstance(key, tuple):  # Entity["field", value]
+            key = int(key[1])
         return cls._instances.get(key)
 
 
@@ -190,6 +194,11 @@ class MockDatabase:
 
     def register_entity_type(self, entity_class):
         pass
+
+    def load(self, type_name, entity_id):
+        if type_name == "TransactionLog_id_alias":
+            return entity_id
+        return vars(sys.modules["main"].TransactionLog._instances[int(entity_id)])
 
 
 mock_db = ModuleType("ic_python_db")
@@ -667,6 +676,7 @@ def test_transaction_helper_log_transaction():
 
         # Clear existing transaction logs
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
 
         # Reset block index
         TokenConfig._instances.pop("next_block_index", None)
@@ -736,6 +746,7 @@ def test_transaction_helper_get_transactions_for_account():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Log several transactions involving different accounts
@@ -838,6 +849,7 @@ def test_transaction_log_with_subaccounts():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Create subaccount bytes (32 bytes)
@@ -898,6 +910,7 @@ def test_transaction_log_with_memo():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Create memo
@@ -950,6 +963,7 @@ def test_indexer_multiple_transactions():
 
         # Clear existing data
         TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
         TokenConfig._instances.pop("next_block_index", None)
 
         # Simulate a realistic scenario:
@@ -1031,6 +1045,78 @@ def test_indexer_multiple_transactions():
         return True
     except Exception as e:
         print_failure("indexer_multiple_transactions tests failed", str(e))
+        return False
+
+
+def test_history_answers_as_a_full_read_of_the_log():
+    """Every page and account answers what a filter over the whole log gives, without reading it"""
+    try:
+        from main import (
+            TokenConfig,
+            TransactionHelper,
+            TransactionLog,
+            get_transactions,
+            post_upgrade_,
+        )
+
+        TransactionLog._instances.clear()
+        MockStableBTreeMap.data.clear()
+        TokenConfig._instances.pop("next_block_index", None)
+        accounts = [("ann", None), ("ann", bytes(32)), ("ben", None), ("cy", b"\x01")]
+        for i in range(60):
+            sender, to = accounts[i % 4], accounts[i * i % 7 % 4]
+            kind, sender = ("mint", ("", None)) if i % 9 == 0 else ("transfer", sender)
+            TransactionHelper.log_transaction(kind, *sender, *to, amount=i, fee=1)
+        log = sorted(TransactionLog.instances(), key=lambda tx: tx.id, reverse=True)
+
+        def check():
+            for owner, sub in accounts:
+                account = (owner, sub.hex() if sub else "")
+                own = [
+                    tx
+                    for tx in log
+                    if account
+                    in (
+                        (tx.from_owner, tx.from_subaccount),
+                        (tx.to_owner, tx.to_subaccount),
+                    )
+                ]
+                for start in (None, 0, 1, 17, 18, 59, 60, 10**30):
+                    before = [tx for tx in own if start is None or tx.id < start]
+                    for limit in (0, 1, 7, 1000, 10**30):
+                        found = TransactionHelper.get_transactions_for_account(
+                            owner, sub, start, limit
+                        )
+                        assert found == before[:limit], (account, start, limit)
+            for size in (1, 7, 60, 100):
+                for page in (0, 1, 8, 59, 60, 10**30):
+                    answer = get_transactions(page, size)
+                    start, end = page * size, (page + 1) * size
+                    expected = [tx.id for tx in log[start:end]]
+                    assert [t["id"] for t in answer["transactions"]] == expected
+                    assert answer["total_count"] == 60
+                    assert answer["has_more"] is (end < 60)
+
+        instances, TransactionLog.instances = TransactionLog.instances, None
+        try:
+            check()
+            MockStableBTreeMap.data.clear()  # a ledger from a build without the lists
+            TokenConfig(key="owner", value="aaaaa-aa")
+            post_upgrade_()
+            check()
+        finally:
+            TransactionLog.instances = instances
+
+        with patch("main.MAX_HISTORY", 5):
+            newest = TransactionHelper.get_transactions_for_account(
+                "ann", None, None, 9
+            )
+        assert len(newest) == 5
+
+        print_success("history_answers_as_a_full_read_of_the_log tests passed")
+        return True
+    except Exception as e:
+        print_failure("history_answers_as_a_full_read_of_the_log failed", repr(e))
         return False
 
 
@@ -1191,6 +1277,7 @@ def run_tests():
         test_transaction_log_with_subaccounts,
         test_transaction_log_with_memo,
         test_indexer_multiple_transactions,
+        test_history_answers_as_a_full_read_of_the_log,
         test_no_audit_log,
     ]
 

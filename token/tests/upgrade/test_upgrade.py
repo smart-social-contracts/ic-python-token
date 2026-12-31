@@ -101,6 +101,9 @@ TRANSFER_ARGS = Types.Record(
     }
 )
 MINT_ARGS = Types.Record({"to": ACCOUNT, "amount": Types.Nat})
+HISTORY_ARGS = Types.Record(
+    {"account": ACCOUNT, "start": Types.Opt(Types.Nat), "max_results": Types.Nat}
+)
 _INSTALL = Types.Record(
     {
         "mode": Types.Variant({"install": Types.Null, "upgrade": Types.Null}),
@@ -132,7 +135,7 @@ def _named(value):
         }
     if isinstance(value, list):
         return [_named(v) for v in value]
-    return value
+    return value.to_str() if isinstance(value, Principal) else value
 
 
 def _reply(raw):
@@ -255,6 +258,17 @@ class Ledger:
             "icrc1_balance_of", {"type": ACCOUNT, "value": _account(owner, subaccount)}
         )[0]
 
+    def history(self, owner, subaccount, start):
+        args = {
+            "account": _account(owner, subaccount),
+            "start": start,
+            "max_results": 10,
+        }
+        (answer,) = self.query(
+            "get_account_transactions", {"type": HISTORY_ARGS, "value": args}
+        )
+        return answer["Ok"]
+
     def stored(self):
         """Everything the ledger answers about what it stores."""
         nat = lambda n: {"type": Types.Nat, "value": n}  # noqa: E731
@@ -277,6 +291,11 @@ class Ledger:
         }
         state["balances"] = {
             f"{o.to_str()}:{(s or b'').hex()}": self.balance(o, s) for o, s in accounts
+        }
+        state["histories"] = {
+            f"{o.to_str()}:{(s or b'').hex()} {start}": self.history(o, s, start)
+            for o, s in accounts
+            for start in ([], [2])
         }
         state["transactions"] = page
         # By the block's own number: builds before 0.8.1 answered block n with block n - 1.

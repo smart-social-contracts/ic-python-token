@@ -173,6 +173,7 @@ TOKEN_SYMBOL = "SMPL"
 TOKEN_DECIMALS: nat8 = 8
 TOKEN_FEE: nat = 10_000
 
+MAX_HISTORY = 1000  # the most transactions get_account_transactions answers at once
 
 NOT_AN_AMOUNT = "The amount must be a whole number, not negative and below 2^128"
 
@@ -294,36 +295,48 @@ class TransactionHelper:
             memo=memo.hex() if memo else "",
         )
 
+        TransactionHelper.index_blocks()
+
         logger.info(f"Logged {kind} transaction #{block_index}: {amount} tokens")
         return block_index
+
+    @staticmethod
+    def index_blocks():
+        """Add each block that is not in it yet to its accounts' lists of blocks, in stable memory."""
+        # Rows, not entities: ic-python-db keeps each entity it loads in memory.
+        db = Database.get_instance()
+        done = int(storage.get("history_blocks") or 0)
+        for block_index in range(done, TransactionHelper.get_next_block_index()):
+            row_id = db.load("TransactionLog_id_alias", str(block_index))
+            row = db.load("TransactionLog", row_id)
+            accounts = {
+                f"{row['from_owner']}:{row['from_subaccount']}",
+                f"{row['to_owner']}:{row['to_subaccount']}",
+            }
+            for account in sorted(accounts - {":"}):
+                count = int(storage.get(f"history@{account}") or 0)
+                storage.insert(f"history@{account}#{count}", str(block_index))
+                storage.insert(f"history@{account}", str(count + 1))
+            storage.insert("history_blocks", str(block_index + 1))
 
     @staticmethod
     def get_transactions_for_account(
         owner: str, subaccount: bytes = None, start: int = None, max_results: int = 20
     ):
-        """Get transactions involving a specific account."""
-        sub_hex = subaccount.hex() if subaccount else ""
-        transactions = []
-
-        # Get all transactions and filter by account
-        all_txs = list(TransactionLog.instances())
-
-        # Filter transactions where account is sender or receiver
-        for tx in all_txs:
-            is_sender = tx.from_owner == owner and tx.from_subaccount == sub_hex
-            is_receiver = tx.to_owner == owner and tx.to_subaccount == sub_hex
-
-            if is_sender or is_receiver:
-                # If start is specified, only include transactions with id < start
-                if start is not None and tx.id >= start:
-                    continue
-                transactions.append(tx)
-
-        # Sort by id descending (newest first)
-        transactions.sort(key=lambda x: x.id, reverse=True)
-
-        # Apply max_results limit
-        return transactions[:max_results]
+        """The newest transactions of an account, before block start if given: at most MAX_HISTORY."""
+        account = f"history@{owner}:{subaccount.hex() if subaccount else ''}"
+        first, end = 0, int(storage.get(account) or 0)
+        while start is not None and first < end:
+            middle = (first + end) // 2
+            if int(storage.get(f"{account}#{middle}")) < start:
+                first = middle + 1
+            else:
+                end = middle
+        first = max(end - min(max_results, MAX_HISTORY), 0)
+        return [
+            TransactionLog["id", storage.get(f"{account}#{n}")]
+            for n in reversed(range(first, end))
+        ]
 
 
 @init
@@ -353,6 +366,7 @@ def post_upgrade_() -> void:
     # and its memory, rather than leave an empty ledger.
     if OwnerHelper.get_owner() is None:
         ic.trap("Refusing the upgrade: no ledger in stable memory to keep")
+    TransactionHelper.index_blocks()
 
 
 @query
@@ -804,17 +818,12 @@ def get_transactions(page: nat, page_size: nat) -> TransactionListResponse:
     if page_size > 100:
         page_size = 100
 
-    all_txs = list(TransactionLog.instances())
-    all_txs.sort(key=lambda x: x.id, reverse=True)
-
-    total_count = len(all_txs)
-    start_idx = page * page_size
-    end_idx = start_idx + page_size
-
-    page_txs = all_txs[start_idx:end_idx]
+    total_count = TransactionHelper.get_next_block_index()
+    end = max(total_count - page * page_size, 0)
 
     transactions = []
-    for tx in page_txs:
+    for block_index in reversed(range(max(end - page_size, 0), end)):
+        tx = TransactionLog["id", block_index]
         from_addr = tx.from_owner
         if tx.from_subaccount:
             from_addr = f"{from_addr}:{tx.from_subaccount[:8]}"
@@ -840,7 +849,7 @@ def get_transactions(page: nat, page_size: nat) -> TransactionListResponse:
         total_count=total_count,
         page=page,
         page_size=page_size,
-        has_more=end_idx < total_count,
+        has_more=end > page_size,
     )
 
 
