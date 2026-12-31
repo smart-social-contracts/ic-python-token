@@ -76,6 +76,7 @@ mock_basilisk.nat = int
 mock_basilisk.nat8 = int
 mock_basilisk.nat64 = int
 mock_basilisk.null = None
+mock_basilisk.post_upgrade = lambda f: f
 mock_basilisk.query = lambda f: f
 mock_basilisk.text = str
 mock_basilisk.update = lambda f: f
@@ -564,6 +565,62 @@ def test_transfer_insufficient_funds():
     except Exception as e:
         print_failure("transfer_insufficient_funds tests failed", str(e))
         return False
+
+
+def test_amounts_are_whole_and_not_negative():
+    """A transfer or a mint of anything but a nat changes no balance and no supply"""
+    try:
+        from main import OwnerHelper, TokenHelper, icrc1_transfer, mint
+
+        OwnerHelper.set_owner("aaaaa-aa")
+        TokenHelper.set_balance("aaaaa-aa", 1_000_000)
+        TokenHelper.set_balance("recipient-principal", 700)
+        supply = TokenHelper.get_total_supply()
+
+        for amount in (-1, -700, 0.5, 100.0, True, "100", None, 2**128):
+            result = icrc1_transfer(make_transfer_args(amount))
+            assert "GenericError" in result["Err"], f"{amount!r}: got {result}"
+            result = mint(make_transfer_args(amount))
+            assert result["success"] is False, f"{amount!r}: got {result}"
+            assert result["error"], f"{amount!r}: got {result}"
+
+        assert TokenHelper.get_balance("aaaaa-aa") == 1_000_000
+        assert TokenHelper.get_balance("recipient-principal") == 700
+        assert TokenHelper.get_total_supply() == supply
+        assert mint(make_transfer_args(300))["new_balance"] == 1_000
+        assert "Ok" in icrc1_transfer(make_transfer_args(0))
+
+        print_success("amounts_are_whole_and_not_negative tests passed")
+        return True
+    except Exception as e:
+        print_failure("amounts_are_whole_and_not_negative tests failed", str(e))
+        return False
+
+
+def test_blobs_are_checked():
+    """A subaccount or a memo of another type or too long stops the call before anything is written"""
+    try:
+        from main import TokenHelper, icrc1_transfer
+
+        mock_ic.trap.side_effect = RuntimeError
+        TokenHelper.set_balance("aaaaa-aa", 1_000_000)
+        for field, limit in (("from_subaccount", 32), ("memo", 64)):
+            for value in (1.5, "ab", [1], bytes(limit + 1)):
+                try:
+                    icrc1_transfer({**make_transfer_args(0), field: value})
+                except RuntimeError:
+                    continue
+                raise AssertionError(f"{field} {value!r} was accepted")
+        assert TokenHelper.get_balance("aaaaa-aa") == 1_000_000
+        assert "Ok" in icrc1_transfer({**make_transfer_args(0), "memo": bytes(64)})
+
+        print_success("blobs_are_checked tests passed")
+        return True
+    except Exception as e:
+        print_failure("blobs_are_checked tests failed", str(e))
+        return False
+    finally:
+        mock_ic.trap.side_effect = None
 
 
 def test_transaction_helper_block_index():
@@ -1108,6 +1165,8 @@ def run_tests():
         test_transfer_ok_returns_block_index,
         test_transfer_bad_fee,
         test_transfer_insufficient_funds,
+        test_amounts_are_whole_and_not_negative,
+        test_blobs_are_checked,
         test_transfer_to_self_only_charges_fee,
         # Test mode tests
         test_test_mode_config,

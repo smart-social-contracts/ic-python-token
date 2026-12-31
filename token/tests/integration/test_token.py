@@ -5,8 +5,10 @@ Calls the deployed canister with icp and reads its Candid replies.
 """
 
 import os
+import re
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts"))
 from candid_text import parse_reply  # noqa: E402
@@ -27,7 +29,9 @@ passed = 0
 failed = 0
 
 
-def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
+def icp_call(
+    method: str, args: str = "()", identity: str = None, candid: str = CANDID
+) -> dict:
     """Call a canister method with icp and return the reply as Python values."""
     cmd = [
         "icp",
@@ -37,7 +41,7 @@ def icp_call(method: str, args: str = "()", identity: str = None) -> dict:
         method,
         args,
         "--candid",
-        CANDID,
+        candid,
         "--identity",
         identity or DEPLOYER,
     ]
@@ -245,6 +249,67 @@ def run_tests():
         0,
         parse_nat(result["Err"]["InsufficientFunds"]["balance"]),
         "InsufficientFunds reports the sender balance",
+    )
+
+    # ==========================================
+    # Amounts Written as Another Type
+    # ==========================================
+    print()
+    print("--- Amounts Written as Another Type ---")
+
+    alice_account = f'(record {{ owner = principal "{alice}"; subaccount = null }})'
+    before = icp_call("icrc1_balance_of", alice_account)
+    supply = icp_call("icrc1_total_supply")
+    interface = open(CANDID).read()
+    for kind, amount in (("int", "-50000000"), ("float64", "0.5")):
+        with tempfile.NamedTemporaryFile("w", suffix=".did") as other:
+            other.write(re.sub(r'("?amount"?) : nat\b', rf"\1 : {kind}", interface))
+            other.flush()
+            to_alice = (
+                f'to = record {{ owner = principal "{alice}"; subaccount = null }}'
+            )
+            result = icp_call(
+                "icrc1_transfer",
+                f"(record {{ {to_alice}; amount = {amount} : {kind}; fee = null; memo = null; from_subaccount = null; created_at_time = null }})",
+                "test_charlie",
+                other.name,
+            )
+            assert_contains(result, "GenericError", f"transfer refuses {kind}")
+            result = icp_call(
+                "mint",
+                f"(record {{ {to_alice}; amount = {amount} : {kind} }})",
+                "test_charlie",
+                other.name,
+            )
+            assert_contains(result, "whole number", f"mint refuses {kind}")
+    assert_equals(
+        before,
+        icp_call("icrc1_balance_of", alice_account),
+        "alice keeps her balance",
+    )
+    assert_equals(supply, icp_call("icrc1_total_supply"), "the supply stays the same")
+
+    with tempfile.NamedTemporaryFile("w", suffix=".did") as other:
+        other.write(re.sub(r"(subaccount) : opt blob", r"\1 : opt float64", interface))
+        other.flush()
+        result = icp_call(
+            "icrc1_transfer",
+            f'(record {{ to = record {{ owner = principal "{alice}"; subaccount = opt (1.5 : float64) }}; amount = 0 : nat; fee = null; memo = null; from_subaccount = null; created_at_time = null }})',
+            candid=other.name,
+        )
+    assert_contains(result, "at most 32 bytes", "transfer refuses a float subaccount")
+    for name, size, limit in (("memo", 65, 64), ("from_subaccount", 33, 32)):
+        blob = "\\61" * size
+        fields = {"memo": "null", "from_subaccount": "null", name: f'opt blob "{blob}"'}
+        result = icp_call(
+            "icrc1_transfer",
+            f'(record {{ to = record {{ owner = principal "{alice}"; subaccount = null }}; amount = 0 : nat; fee = null; memo = {fields["memo"]}; from_subaccount = {fields["from_subaccount"]}; created_at_time = null }})',
+        )
+        assert_contains(
+            result, f"at most {limit} bytes", f"transfer refuses a long {name}"
+        )
+    assert_equals(
+        1, icp_call("get_transaction", "(1 : nat)")[0]["id"], "block 1 is block 1"
     )
 
     # ==========================================
