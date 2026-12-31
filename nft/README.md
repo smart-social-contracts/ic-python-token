@@ -120,7 +120,7 @@ The canister is initialized with:
 
 ```bash
 icp canister call nft_backend mint '(record {
-    token_id = 1;
+    token_id = 1 : nat;
     owner = record { owner = principal "aaaaa-aa"; subaccount = null };
     metadata = opt vec {
         record { "name"; variant { Text = "My NFT" } };
@@ -136,7 +136,7 @@ icp canister call nft_backend icrc7_transfer '(vec {
     record {
         from_subaccount = null;
         to = record { owner = principal "xxxxx-xxxxx-xxxxx"; subaccount = null };
-        token_id = 1;
+        token_id = 1 : nat;
         memo = null;
         created_at_time = null;
     }
@@ -148,7 +148,7 @@ icp canister call nft_backend icrc7_transfer '(vec {
 ```bash
 icp canister call nft_backend icrc37_approve_tokens '(vec {
     record {
-        token_id = 1;
+        token_id = 1 : nat;
         approval_info = record {
             spender = record { owner = principal "yyyyy-yyyyy-yyyyy"; subaccount = null };
             from_subaccount = null;
@@ -166,9 +166,9 @@ icp canister call nft_backend icrc37_approve_tokens '(vec {
 icp canister call nft_backend icrc37_transfer_from '(vec {
     record {
         spender_subaccount = null;
-        from_ = record { owner = principal "aaaaa-aa"; subaccount = null };
+        from = record { owner = principal "aaaaa-aa"; subaccount = null };
         to = record { owner = principal "zzzzz-zzzzz-zzzzz"; subaccount = null };
-        token_id = 1;
+        token_id = 1 : nat;
         memo = null;
         created_at_time = null;
     }
